@@ -6,7 +6,7 @@ import type {
   GameEvent,
   GameResult,
   GameSnapshot,
-  GazePoint,
+  NormalizedPoint,
   PlayerState,
   ScreenState,
   StageConfig,
@@ -17,8 +17,8 @@ export type RandomFn = () => number;
 
 /**
  * UI / DOM / Web Audio に依存しない純粋なゲームエンジン。
- * カメラパン、視線フォーカス追従、3箇所のターゲットローテーション、
- * ターゲットのリアルな気配遷移、スコア判定をすべてここで管理する。
+ * カメラズーム覗き込み、9:16 画像空間での視線フォーカス追従、
+ * 3箇所のターゲットローテーション、リアルな気配遷移、スコア判定を管理する。
  */
 export class GameEngine {
   private readonly config: StageConfig;
@@ -32,21 +32,18 @@ export class GameEngine {
   private progress = 0;
   private revealedCount = 0;
 
-  // 1人称カメラ・操作状態
-  private cameraPan = 0; // 0 = SAFE(自分), 1 = PEEK(隣席PC)
+  // カメラ覗き込み・ポインタ状態
+  private cameraPan = 0; // 0 = SAFE(全体表示), 1 = PEEK(PCズーム覗き込み)
   private desiredPan = 0;
   private isTouching = false;
-  private gaze: GazePoint | null = null;
+  private imageGaze: NormalizedPoint | null = null;
+  private screenCursor: NormalizedPoint | null = null;
   private isFocusingTarget = false;
 
   // フォーカス対象ローテーション
   private activeFocusTargetId: FocusTargetId;
   private focusElapsedSec = 0;
   private focusDurationSec = 3.0;
-
-  // PC画面リアルタイム入力演出用カウンタ
-  private typingTimerSec = 0;
-  private typingCharIndex = 0;
 
   // 後半緊張心拍音（予兆とは無関係・75%以上で常時ON）
   private tensionHeartbeatActive = false;
@@ -84,7 +81,8 @@ export class GameEngine {
     this.cameraPan = 0;
     this.desiredPan = 0;
     this.isTouching = false;
-    this.gaze = null;
+    this.imageGaze = null;
+    this.screenCursor = null;
     this.isFocusingTarget = false;
 
     this.activeFocusTargetId = this.config.focusTargets[0].id;
@@ -94,8 +92,6 @@ export class GameEngine {
       this.config.focusSwitchMaxSec
     );
 
-    this.typingTimerSec = 0;
-    this.typingCharIndex = 0;
     this.tensionHeartbeatActive = false;
 
     this.stateElapsedSec = 0;
@@ -118,28 +114,28 @@ export class GameEngine {
     ];
   }
 
-  /**
-   * タッチ/ドラッグ中の入力状態を更新する
-   * @param isTouching 指またはマウスボタンを押しているか
-   * @param targetPan 右ドラッグから算出した目標カメラ位置 (0..1)
-   * @param gaze ビューポート内の正規化視線座標 (0..1, 0..1)
-   */
-  public setInputState(
-    isTouching: boolean,
-    targetPan: number,
-    gaze: GazePoint | null
-  ): GameEvent[] {
+  public setInputState(params: {
+    isTouching: boolean;
+    targetPan: number;
+    imageGaze: NormalizedPoint | null;
+    screenCursor: NormalizedPoint | null;
+  }): GameEvent[] {
     if (this.screen !== 'PLAYING' || this.isCaughtFlashing) {
       return [];
     }
 
+    const { isTouching, targetPan, imageGaze, screenCursor } = params;
     const events: GameEvent[] = [];
+
     this.isTouching = isTouching;
     this.desiredPan = isTouching ? this.clamp01(targetPan) : 0;
-    this.gaze = isTouching && gaze ? { x: this.clamp01(gaze.x), y: this.clamp01(gaze.y) } : null;
+    this.imageGaze = isTouching && imageGaze ? imageGaze : null;
+    this.screenCursor =
+      isTouching && screenCursor
+        ? { x: this.clamp01(screenCursor.x), y: this.clamp01(screenCursor.y) }
+        : null;
 
     if (!isTouching && this.targetState === 'FEINT') {
-      // フェイント中に指を離したら見破りボーナス対象外
       this.feintAbandoned = true;
     }
 
@@ -163,14 +159,12 @@ export class GameEngine {
       return events;
     }
 
-    // 制限時間カウントダウン
     this.remainingTimeSec = Math.max(0, this.remainingTimeSec - dt);
 
-    // カメラ位置の補間（覗き込み時は機敏に追従、離したときは約0.18秒でSAFEへ戻る）
     this.updateCameraPan(dt);
     this.updatePlayerExposure(events);
 
-    // カメラがまだ右（覗き込み側）にあり、ターゲットがDANGERなら即発覚
+    // 振り向き（DANGER）中にまだ覗き込み状態なら即アウト
     if (
       this.targetState === 'DANGER' &&
       this.cameraPan > this.config.dangerExposurePanThreshold
@@ -179,22 +173,13 @@ export class GameEngine {
       return events;
     }
 
-    // PC画面リアルタイム入力カウンタは SAFE 中のみ進行する
-    if (this.targetState === 'SAFE') {
-      this.typingTimerSec += dt;
-      if (this.typingTimerSec >= 0.11) {
-        this.typingTimerSec -= 0.11;
-        this.typingCharIndex = (this.typingCharIndex + 1) % 64;
-      }
-    }
-
     // フォーカス対象ローテーション
     this.focusElapsedSec += dt;
     if (this.focusElapsedSec >= this.focusDurationSec) {
       this.switchFocusTarget(events);
     }
 
-    // 覗き込み成立＆視線フォーカス一致時のみ解析が進む
+    // 覗き込み中＆アクティブなオレンジ枠に視線フォーカス円が重なっている間だけ解析進行
     this.isFocusingTarget = this.checkGazeOnActiveTarget();
     if (this.isFocusingTarget) {
       this.progress = Math.min(100, this.progress + this.config.hackSpeedPerSec * dt);
@@ -208,7 +193,6 @@ export class GameEngine {
         });
       }
 
-      // 後半（75%以上）に入ったら予兆とは無関係の常時心拍音を有効化
       if (!this.tensionHeartbeatActive && this.progress >= 75) {
         this.tensionHeartbeatActive = true;
         events.push({
@@ -224,13 +208,11 @@ export class GameEngine {
       }
     }
 
-    // タイムアップ判定
     if (this.remainingTimeSec <= 0) {
       this.finishWithFailure('TIMEOUT', events);
       return events;
     }
 
-    // ターゲット状態遷移タイマー
     this.stateElapsedSec += dt;
     if (this.stateElapsedSec >= this.stateDurationSec) {
       this.advanceTargetState(events);
@@ -259,11 +241,10 @@ export class GameEngine {
       revealedCount: this.revealedCount,
       cameraPan: this.cameraPan,
       isTouching: this.isTouching,
-      gaze: this.gaze,
+      imageGaze: this.imageGaze,
+      screenCursor: this.screenCursor,
       activeFocusTargetId: this.activeFocusTargetId,
       isFocusingTarget: this.isFocusingTarget,
-      typingCharIndex: this.typingCharIndex,
-      stateProgress: this.stateDurationSec > 0 ? this.clamp01(this.stateElapsedSec / this.stateDurationSec) : 0,
       stateElapsedSec: this.stateElapsedSec,
       stateDurationSec: this.stateDurationSec,
       isCaughtFlashing: this.isCaughtFlashing,
@@ -276,8 +257,8 @@ export class GameEngine {
 
   private updateCameraPan(dt: number): void {
     if (this.isTouching) {
-      // ドラッグ中は滑らかかつレスポンス良く追従
-      const lerp = 1 - Math.exp(-18 * dt);
+      // タッチ・ドラッグ中は滑らかにノートPC方向へズームイン
+      const lerp = 1 - Math.exp(-16 * dt);
       this.cameraPan = this.cameraPan + (this.desiredPan - this.cameraPan) * lerp;
       if (Math.abs(this.desiredPan - this.cameraPan) < 0.005) {
         this.cameraPan = this.desiredPan;
@@ -285,7 +266,7 @@ export class GameEngine {
       return;
     }
 
-    // 指を離したら約 cameraReturnSec (0.18秒) で 0.0 まで直線＋減衰で戻る
+    // 指を離すと約0.18秒で元の全体表示（SAFE）へ戻る
     if (this.cameraPan > 0) {
       const returnSpeed = 1 / this.config.cameraReturnSec;
       this.cameraPan = Math.max(0, this.cameraPan - returnSpeed * dt);
@@ -300,7 +281,6 @@ export class GameEngine {
       if (isExposed) {
         this.warningHadExposure = true;
       } else if (this.warningHadExposure && !this.warningAwardedCloseCall) {
-        // 本物の予兆終了直前 0.25秒以内に安全圏へ退避できたら CLOSE CALL
         const remainingWarning = this.stateDurationSec - this.stateElapsedSec;
         if (remainingWarning >= 0 && remainingWarning <= this.config.scoring.closeCallWindowSec) {
           this.warningAwardedCloseCall = true;
@@ -319,18 +299,23 @@ export class GameEngine {
   }
 
   private checkGazeOnActiveTarget(): boolean {
-    if (!this.isTouching || !this.gaze) return false;
+    if (!this.isTouching || !this.imageGaze) return false;
     if (this.cameraPan < this.config.peekActivePanThreshold) return false;
 
     const target = this.config.focusTargets.find((t) => t.id === this.activeFocusTargetId);
     if (!target) return false;
 
-    const left = target.x - target.hitPadding;
-    const right = target.x + target.width + target.hitPadding;
-    const top = target.y - target.hitPadding;
-    const bottom = target.y + target.height + target.hitPadding;
+    const left = target.x - target.hitPaddingX;
+    const right = target.x + target.width + target.hitPaddingX;
+    const top = target.y - target.hitPaddingY;
+    const bottom = target.y + target.height + target.hitPaddingY;
 
-    return this.gaze.x >= left && this.gaze.x <= right && this.gaze.y >= top && this.gaze.y <= bottom;
+    return (
+      this.imageGaze.x >= left &&
+      this.imageGaze.x <= right &&
+      this.imageGaze.y >= top &&
+      this.imageGaze.y <= bottom
+    );
   }
 
   private switchFocusTarget(events: GameEvent[]): void {

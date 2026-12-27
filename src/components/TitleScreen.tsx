@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { preloadSceneImages, SCENE_IMAGES } from '../assets/sceneImages';
 import styles from './TitleScreen.module.css';
 
 interface TitleScreenProps {
@@ -8,30 +10,39 @@ interface TitleScreenProps {
 }
 
 export function TitleScreen({ stageNumber, stageTitle, bestScore, onStart }: TitleScreenProps) {
+  useEffect(() => {
+    preloadSceneImages();
+  }, []);
+
   return (
     <section className={styles.container} aria-label="タイトル画面">
+      {/* タイトル画面表示中に背景兼プリロードとして SAFE 画像を配置 */}
+      <img src={SCENE_IMAGES.SAFE} alt="" draggable={false} className={styles.backdrop} />
+      <div className={styles.backdropShade} />
+
       <div className={styles.camHeader}>
-        <span className={styles.recDot} aria-hidden="true" />
-        <span>CAM-01 // CAFE_NORTH</span>
+        <span className={styles.signalDot} aria-hidden="true" />
+        <span>AR_OPTIC // FIELD_OPS</span>
         <span className={styles.stageTag}>STAGE {String(stageNumber).padStart(2, '0')}</span>
       </div>
 
-      <div className={styles.hero}>
+      <div className={styles.heroCard}>
+        <span className={`${styles.corner} ${styles.cTL}`} aria-hidden="true" />
+        <span className={`${styles.corner} ${styles.cTR}`} aria-hidden="true" />
+        <span className={`${styles.corner} ${styles.cBL}`} aria-hidden="true" />
+        <span className={`${styles.corner} ${styles.cBR}`} aria-hidden="true" />
+
         <div className={styles.emblem} aria-hidden="true">
-          <svg viewBox="0 0 120 80" width="120" height="80">
-            <rect x="24" y="16" width="72" height="44" rx="4" fill="none" stroke="currentColor" strokeWidth="2.5" />
-            <path d="M12 64h96" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+          <svg viewBox="0 0 120 74" width="108" height="66">
+            <path d="M18 20V10h12M102 20V10H90M18 54v10h12M102 54v10H90" fill="none" stroke="#22d3ee" strokeWidth="2" />
             <path
-              d="M36 38c8-10 20-15 24-15s16 5 24 15c-8 10-20 15-24 15s-16-5-24-15Z"
+              d="M34 37c9-11 19-16 26-16s17 5 26 16c-9 11-19 16-26 16s-17-5-26-16Z"
               fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
+              stroke="#22d3ee"
+              strokeWidth="1.8"
             />
-            <circle cx="60" cy="38" r="6" fill="currentColor" />
-            <line x1="18" y1="8" x2="34" y2="8" stroke="currentColor" strokeWidth="2" opacity="0.6" />
-            <line x1="18" y1="8" x2="18" y2="20" stroke="currentColor" strokeWidth="2" opacity="0.6" />
-            <line x1="102" y1="8" x2="86" y2="8" stroke="currentColor" strokeWidth="2" opacity="0.6" />
-            <line x1="102" y1="8" x2="102" y2="20" stroke="currentColor" strokeWidth="2" opacity="0.6" />
+            <circle cx="60" cy="37" r="8" fill="none" stroke="#f97316" strokeWidth="1.8" />
+            <circle cx="60" cy="37" r="2.5" fill="#f97316" />
           </svg>
         </div>
 
@@ -43,12 +54,12 @@ export function TitleScreen({ stageNumber, stageTitle, bestScore, onStart }: Tit
         <p className={styles.subtitle}>{stageTitle}</p>
 
         <p className={styles.rule}>
-          右へドラッグで隣のPCを覗き見し、光る箇所に指（視線）を合わせ続けろ。タイピング音が止まったら即座に手を離せ。
+          ドラッグで隣のPCへズームし、オレンジのAR枠に視線を合わせ続けろ。タイピング音が止まったら即座に手を離せ。
         </p>
 
         {bestScore > 0 && (
           <div className={styles.bestScore}>
-            <span className={styles.bestLabel}>BEST SCORE</span>
+            <span className={styles.bestLabel}>BEST RECORD</span>
             <span className={styles.bestValue}>{bestScore.toLocaleString()}</span>
           </div>
         )}
@@ -57,7 +68,7 @@ export function TitleScreen({ stageNumber, stageTitle, bestScore, onStart }: Tit
       <div className={styles.footer}>
         <button type="button" id="btn-start-mission" className={styles.startButton} onClick={onStart}>
           <span className={styles.startMain}>ミッション開始</span>
-          <span className={styles.startSub}>TAP TO ACTIVATE AUDIO &amp; START</span>
+          <span className={styles.startSub}>INITIALIZE AR OPTICS &amp; AUDIO</span>
         </button>
       </div>
     </section>

@@ -1,3 +1,4 @@
+import { SCENE_IMAGES } from '../assets/sceneImages';
 import type { GameResult } from '../core/types';
 import styles from './ResultScreen.module.css';
 
@@ -29,8 +30,11 @@ export function ResultScreen({
   if (result.cleared) {
     return (
       <section className={`${styles.container} ${styles.clearTheme}`} aria-label="クリア結果画面">
+        <img src={SCENE_IMAGES.SAFE} alt="" draggable={false} className={styles.backdrop} />
+        <div className={styles.backdropShade} />
+
         <div className={styles.headerBlock}>
-          <span className={styles.badge}>MISSION COMPLETE</span>
+          <span className={styles.badge}>INTEL ACQUIRED // MISSION COMPLETE</span>
           <h1 className={styles.clearHeading}>ACCESS GRANTED</h1>
           {isNewRecord && <span className={styles.newRecord}>NEW RECORD</span>}
         </div>
@@ -71,13 +75,13 @@ export function ResultScreen({
             </li>
           </ul>
           <div className={styles.bestRow}>
-            <span>BEST SCORE</span>
+            <span>BEST RECORD</span>
             <span>{bestScore.toLocaleString()}</span>
           </div>
         </div>
 
         <div className={styles.memoCard}>
-          <span className={styles.memoTitle}>現実の対策メモ</span>
+          <span className={styles.memoTitle}>SECURITY ADVISORY // 現実の対策メモ</span>
           <p>{countermeasures[0]}</p>
           <p>{countermeasures[1]}</p>
         </div>
@@ -95,11 +99,15 @@ export function ResultScreen({
   }
 
   const reasonLabel = result.failReason === 'CAUGHT' ? '目が合った' : '時間切れ';
+  const failBackdrop = result.failReason === 'CAUGHT' ? SCENE_IMAGES.DANGER : SCENE_IMAGES.SAFE;
 
   return (
     <section className={`${styles.container} ${styles.failTheme}`} aria-label="失敗結果画面">
+      <img src={failBackdrop} alt="" draggable={false} className={styles.backdrop} />
+      <div className={styles.backdropShadeFail} />
+
       <div className={styles.headerBlock}>
-        <span className={styles.badge}>MISSION FAILED</span>
+        <span className={styles.badge}>OPERATION ABORTED // MISSION FAILED</span>
         <h1 className={styles.failHeading}>ACCESS DENIED</h1>
         <p className={styles.reasonText}>失敗理由：{reasonLabel}</p>
       </div>
@@ -125,7 +133,7 @@ export function ResultScreen({
       </div>
 
       <div className={styles.memoCard}>
-        <span className={styles.memoTitle}>現実の対策メモ</span>
+        <span className={styles.memoTitle}>SECURITY ADVISORY // 現実の対策メモ</span>
         <p>{countermeasures[0]}</p>
         <p>{countermeasures[1]}</p>
       </div>

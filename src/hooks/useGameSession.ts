@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../core/gameEngine';
-import type { GameEvent, GameSnapshot, GazePoint, StageConfig } from '../core/types';
+import type { GameEvent, GameSnapshot, NormalizedPoint, StageConfig } from '../core/types';
 import { SoundEngine } from '../services/soundEngine';
 import { getBestScore, saveBestScore } from '../services/storage';
 
@@ -11,6 +11,13 @@ export interface BonusPopup {
   variant: 'close-call' | 'feint';
 }
 
+export interface InputUpdatePayload {
+  isTouching: boolean;
+  targetPan: number;
+  imageGaze: NormalizedPoint | null;
+  screenCursor: NormalizedPoint | null;
+}
+
 export interface UseGameSessionReturn {
   snapshot: GameSnapshot;
   bestScore: number;
@@ -18,26 +25,19 @@ export interface UseGameSessionReturn {
   isMuted: boolean;
   bonusPopup: BonusPopup | null;
   startMission: () => void;
-  updateInput: (isTouching: boolean, targetPan: number, gaze: GazePoint | null) => void;
+  updateInput: (payload: InputUpdatePayload) => void;
   toggleMute: () => void;
 }
 
 export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
-  const engineRef = useRef<GameEngine | null>(null);
-  const soundRef = useRef<SoundEngine | null>(null);
+  const [engine] = useState<GameEngine>(() => new GameEngine(stageConfig));
+  const [sound] = useState<SoundEngine>(() => new SoundEngine());
   const rafIdRef = useRef<number | null>(null);
   const lastFrameTimeRef = useRef<number | null>(null);
   const popupIdRef = useRef(0);
   const popupTimerRef = useRef<number | null>(null);
 
-  if (!engineRef.current) {
-    engineRef.current = new GameEngine(stageConfig);
-  }
-  if (!soundRef.current) {
-    soundRef.current = new SoundEngine();
-  }
-
-  const [snapshot, setSnapshot] = useState<GameSnapshot>(() => engineRef.current!.getSnapshot());
+  const [snapshot, setSnapshot] = useState<GameSnapshot>(() => engine.getSnapshot());
   const [bestScore, setBestScore] = useState<number>(() => getBestScore(stageConfig.id));
   const [isNewRecord, setIsNewRecord] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -57,17 +57,12 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
 
   const handleEvents = useCallback(
     (events: GameEvent[]) => {
-      const sound = soundRef.current;
-      const engine = engineRef.current;
-      if (!sound || !engine) return;
-
       for (const event of events) {
         switch (event.type) {
           case 'TARGET_STATE_CHANGED': {
             if (event.targetState === 'SAFE') {
               sound.startTypingLoop();
             } else if (event.targetState === 'WARNING' || event.targetState === 'FEINT') {
-              // 予兆時はタイピング音をピタッと止め、微かな衣擦れ音のみ鳴らす
               sound.stopTypingLoop();
               sound.playClothRustle();
             } else if (event.targetState === 'DANGER') {
@@ -85,7 +80,7 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
           case 'CLOSE_CALL':
             sound.playBonusChime(true);
             showBonusPopup({
-              label: 'CLOSE CALL!',
+              label: 'CLOSE CALL',
               points: event.bonusPoints ?? stageConfig.scoring.closeCallBonus,
               variant: 'close-call',
             });
@@ -93,7 +88,7 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
           case 'FEINT_SEE_THROUGH':
             sound.playBonusChime(false);
             showBonusPopup({
-              label: 'FEINT READ!',
+              label: 'FEINT READ',
               points: event.bonusPoints ?? stageConfig.scoring.feintSeeThroughBonus,
               variant: 'feint',
             });
@@ -128,7 +123,14 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
         }
       }
     },
-    [showBonusPopup, stageConfig.id, stageConfig.scoring.closeCallBonus, stageConfig.scoring.feintSeeThroughBonus]
+    [
+      engine,
+      showBonusPopup,
+      sound,
+      stageConfig.id,
+      stageConfig.scoring.closeCallBonus,
+      stageConfig.scoring.feintSeeThroughBonus,
+    ]
   );
 
   const stopLoop = useCallback(() => {
@@ -140,9 +142,6 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
   }, []);
 
   const runLoop = useCallback(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
-
     const frame = (timestamp: number) => {
       if (lastFrameTimeRef.current === null) {
         lastFrameTimeRef.current = timestamp;
@@ -167,13 +166,9 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
 
     stopLoop();
     rafIdRef.current = window.requestAnimationFrame(frame);
-  }, [handleEvents, stopLoop]);
+  }, [engine, handleEvents, stopLoop]);
 
   const startMission = useCallback(() => {
-    const engine = engineRef.current;
-    const sound = soundRef.current;
-    if (!engine || !sound) return;
-
     sound.unlock();
     sound.stopAllLoops();
     setIsNewRecord(false);
@@ -183,26 +178,20 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
     handleEvents(events);
     setSnapshot(engine.getSnapshot());
     runLoop();
-  }, [handleEvents, runLoop]);
+  }, [engine, handleEvents, runLoop, sound]);
 
   const updateInput = useCallback(
-    (isTouching: boolean, targetPan: number, gaze: GazePoint | null) => {
-      const engine = engineRef.current;
-      if (!engine) return;
-      const events = engine.setInputState(isTouching, targetPan, gaze);
+    (payload: InputUpdatePayload) => {
+      const events = engine.setInputState(payload);
       if (events.length > 0) {
         handleEvents(events);
       }
       setSnapshot(engine.getSnapshot());
     },
-    [handleEvents]
+    [engine, handleEvents]
   );
 
   const toggleMute = useCallback(() => {
-    const sound = soundRef.current;
-    const engine = engineRef.current;
-    if (!sound || !engine) return;
-
     setIsMuted((prev) => {
       const next = !prev;
       sound.setMuted(next);
@@ -220,10 +209,16 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
       }
       return next;
     });
-  }, []);
+  }, [engine, sound]);
 
   useEffect(() => {
-    const handleBlur = () => updateInput(false, 0, null);
+    const handleBlur = () =>
+      updateInput({
+        isTouching: false,
+        targetPan: 0,
+        imageGaze: null,
+        screenCursor: null,
+      });
     window.addEventListener('blur', handleBlur);
     document.addEventListener('visibilitychange', handleBlur);
 
@@ -234,9 +229,9 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
       if (popupTimerRef.current !== null) {
         window.clearTimeout(popupTimerRef.current);
       }
-      soundRef.current?.dispose();
+      sound.dispose();
     };
-  }, [stopLoop, updateInput]);
+  }, [sound, stopLoop, updateInput]);
 
   return {
     snapshot,

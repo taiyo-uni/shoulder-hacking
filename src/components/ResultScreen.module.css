@@ -1,19 +1,60 @@
 .container {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
-  padding: 20px 18px calc(22px + env(safe-area-inset-bottom, 0px));
+  gap: 11px;
+  padding: calc(18px + env(safe-area-inset-top, 0px)) 16px calc(22px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
 }
 
-.clearTheme {
-  background: radial-gradient(circle at 50% 12%, rgba(57, 255, 136, 0.14) 0%, var(--bg-void) 55%);
+.backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(5px) saturate(0.75);
+  transform: scale(1.05);
+  pointer-events: none;
+  z-index: 0;
 }
 
-.failTheme {
-  background: radial-gradient(circle at 50% 12%, rgba(255, 56, 85, 0.16) 0%, var(--bg-void) 55%);
+.backdropShade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(5, 9, 18, 0.84) 0%,
+    rgba(5, 9, 18, 0.78) 50%,
+    rgba(5, 9, 18, 0.94) 100%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.backdropShadeFail {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(28, 7, 14, 0.84) 0%,
+    rgba(10, 12, 22, 0.82) 50%,
+    rgba(5, 9, 18, 0.95) 100%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.headerBlock,
+.card,
+.scoreCard,
+.failStatsCard,
+.memoCard,
+.actions {
+  position: relative;
+  z-index: 2;
 }
 
 .headerBlock {
@@ -21,46 +62,46 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .badge {
   font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.18em;
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
   color: var(--text-muted);
 }
 
 .clearHeading {
   font-family: var(--font-mono);
-  font-size: 28px;
+  font-size: 27px;
   letter-spacing: 0.08em;
-  color: var(--color-safe);
-  text-shadow: 0 0 18px rgba(57, 255, 136, 0.45);
+  color: var(--color-cyan);
+  text-shadow: 0 0 18px rgba(34, 211, 238, 0.45);
 }
 
 .failHeading {
   font-family: var(--font-mono);
-  font-size: 28px;
+  font-size: 27px;
   letter-spacing: 0.08em;
   color: var(--color-danger);
-  text-shadow: 0 0 18px rgba(255, 56, 85, 0.45);
+  text-shadow: 0 0 18px rgba(239, 68, 68, 0.45);
 }
 
 .newRecord {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.14em;
-  color: #1c1000;
-  background: var(--color-warning);
+  color: #1f0d00;
+  background: var(--color-orange);
   padding: 3px 10px;
-  border-radius: 999px;
-  box-shadow: 0 0 14px rgba(255, 176, 32, 0.55);
+  border-radius: 3px;
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.55);
 }
 
 .reasonText {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--text-primary);
 }
@@ -69,21 +110,23 @@
 .scoreCard,
 .failStatsCard,
 .memoCard {
-  background: var(--bg-panel);
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  padding: 12px 14px;
+  background: rgba(15, 23, 42, 0.76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(34, 211, 238, 0.24);
+  border-radius: 4px;
+  padding: 11px 13px;
 }
 
 .failTheme .card,
 .failTheme .failStatsCard {
-  border-color: rgba(255, 56, 85, 0.28);
+  border-color: rgba(239, 68, 68, 0.32);
 }
 
 .cardLabel {
   display: block;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   letter-spacing: 0.14em;
   color: var(--text-muted);
   margin-bottom: 4px;
@@ -91,11 +134,11 @@
 
 .passwordValue {
   font-family: var(--font-mono);
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 800;
   letter-spacing: 0.18em;
   text-align: center;
-  color: var(--color-safe);
+  color: var(--color-cyan);
 }
 
 .failTheme .passwordValue {
@@ -106,13 +149,13 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(57, 255, 136, 0.15);
+  padding-bottom: 9px;
+  border-bottom: 1px solid rgba(34, 211, 238, 0.16);
 }
 
 .totalScore {
   font-family: var(--font-mono);
-  font-size: 32px;
+  font-size: 31px;
   font-weight: 800;
   color: var(--text-primary);
   line-height: 1.1;
@@ -123,17 +166,18 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 60px;
-  height: 60px;
-  border-radius: 8px;
-  border: 2px solid var(--color-safe);
-  background: rgba(57, 255, 136, 0.12);
+  width: 58px;
+  height: 58px;
+  border-radius: 4px;
+  border: 1.5px solid var(--color-cyan);
+  background: rgba(34, 211, 238, 0.12);
+  color: var(--color-cyan);
 }
 
 .rankBadge[data-rank='S'] {
-  border-color: var(--color-warning);
-  background: rgba(255, 176, 32, 0.16);
-  color: var(--color-warning);
+  border-color: var(--color-orange);
+  background: rgba(249, 115, 22, 0.18);
+  color: var(--color-orange);
 }
 
 .rankLabel {
@@ -144,7 +188,7 @@
 
 .rankValue {
   font-family: var(--font-mono);
-  font-size: 28px;
+  font-size: 27px;
   font-weight: 900;
   line-height: 1;
 }
@@ -154,8 +198,8 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  margin-top: 10px;
-  font-size: 12px;
+  margin-top: 9px;
+  font-size: 11.5px;
   color: var(--text-primary);
 }
 
@@ -168,11 +212,11 @@
 .bestRow {
   display: flex;
   justify-content: space-between;
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed rgba(57, 255, 136, 0.2);
+  margin-top: 9px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(34, 211, 238, 0.22);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
 }
 
@@ -191,14 +235,14 @@
 
 .failProgress {
   font-family: var(--font-mono);
-  font-size: 24px;
+  font-size: 23px;
   font-weight: 800;
   color: var(--color-danger);
 }
 
 .failMeta {
   font-family: var(--font-mono);
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--text-primary);
 }
@@ -207,16 +251,16 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 1.5;
   color: var(--text-primary);
 }
 
 .memoTitle {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-  color: var(--color-safe);
+  color: var(--color-cyan);
   letter-spacing: 0.08em;
 }
 
@@ -230,21 +274,21 @@
 .shareButton,
 .retryButton {
   padding: 14px 12px;
-  border-radius: 8px;
+  border-radius: 4px;
   font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.05em;
 }
 
 .shareButton {
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  background: rgba(15, 23, 42, 0.8);
   color: var(--text-primary);
 }
 
 .retryButton {
-  background: var(--color-safe);
-  color: #031008;
+  background: var(--color-cyan);
+  color: #04131a;
 }
 
 .failTheme .retryButton {
@@ -254,5 +298,5 @@
 
 .shareButton:active,
 .retryButton:active {
-  transform: scale(0.98);
+  transform: scale(0.985);
 }

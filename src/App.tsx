@@ -32,6 +32,8 @@ export function App() {
         {snapshot.screen === 'PLAYING' && (
           <GameScreen
             snapshot={snapshot}
+            camera={STAGE_1_CONFIG.camera}
+            faceFrame={STAGE_1_CONFIG.faceFrame}
             focusTargets={STAGE_1_CONFIG.focusTargets}
             isMuted={isMuted}
             bonusPopup={bonusPopup}

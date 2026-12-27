@@ -1,20 +1,29 @@
-import type { FocusTargetSpec, GameSnapshot, GazePoint } from '../core/types';
-import type { BonusPopup } from '../hooks/useGameSession';
+import type {
+  CameraZoomConfig,
+  FaceFrameSpec,
+  FocusTargetSpec,
+  GameSnapshot,
+} from '../core/types';
+import type { BonusPopup, InputUpdatePayload } from '../hooks/useGameSession';
 import { FirstPersonStage } from './FirstPersonStage';
 import { StatusBar } from './StatusBar';
 import styles from './GameScreen.module.css';
 
 interface GameScreenProps {
   snapshot: GameSnapshot;
+  camera: CameraZoomConfig;
+  faceFrame: FaceFrameSpec;
   focusTargets: FocusTargetSpec[];
   isMuted: boolean;
   bonusPopup: BonusPopup | null;
-  onInputChange: (isTouching: boolean, targetPan: number, gaze: GazePoint | null) => void;
+  onInputChange: (payload: InputUpdatePayload) => void;
   onToggleMute: () => void;
 }
 
 export function GameScreen({
   snapshot,
+  camera,
+  faceFrame,
   focusTargets,
   isMuted,
   bonusPopup,
@@ -33,6 +42,8 @@ export function GameScreen({
 
       <FirstPersonStage
         snapshot={snapshot}
+        camera={camera}
+        faceFrame={faceFrame}
         focusTargets={focusTargets}
         bonusPopup={bonusPopup}
         onInputChange={onInputChange}
