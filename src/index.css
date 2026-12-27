@@ -1,0 +1,58 @@
+:root {
+  --bg-void: #040706;
+  --bg-panel: #0a100e;
+  --bg-surface: #0f1814;
+  --border-subtle: rgba(57, 255, 136, 0.22);
+  --border-strong: rgba(57, 255, 136, 0.5);
+
+  --color-safe: #39ff88;
+  --color-safe-dim: rgba(57, 255, 136, 0.16);
+  --color-warning: #ffb020;
+  --color-warning-dim: rgba(255, 176, 32, 0.18);
+  --color-danger: #ff3855;
+  --color-danger-dim: rgba(255, 56, 85, 0.22);
+
+  --text-primary: #e7f6ec;
+  --text-muted: #7c9a88;
+
+  --font-mono: 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Noto Sans JP', sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  min-height: 100dvh;
+  background: var(--bg-void);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--color-safe);
+  outline-offset: 2px;
+}

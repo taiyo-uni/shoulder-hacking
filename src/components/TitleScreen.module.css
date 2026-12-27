@@ -1,0 +1,147 @@
+.container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px 20px 28px;
+}
+
+.camHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 10px;
+}
+
+.recDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-danger);
+  box-shadow: 0 0 8px var(--color-danger);
+  animation: blink 1.2s ease-in-out infinite;
+}
+
+.stageTag {
+  margin-left: auto;
+  color: var(--color-safe);
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+  margin: auto 0;
+}
+
+.emblem {
+  color: var(--color-safe);
+  filter: drop-shadow(0 0 12px rgba(57, 255, 136, 0.35));
+}
+
+.title {
+  font-family: var(--font-mono);
+  font-size: 40px;
+  line-height: 1.02;
+  letter-spacing: 0.08em;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.title span {
+  color: var(--color-safe);
+  text-shadow: 0 0 18px rgba(57, 255, 136, 0.45);
+}
+
+.subtitle {
+  font-size: 14px;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.rule {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 10px 14px;
+  max-width: 340px;
+}
+
+.bestScore {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--font-mono);
+}
+
+.bestLabel {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--text-muted);
+}
+
+.bestValue {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--color-warning);
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.startButton {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 18px 20px;
+  border-radius: 8px;
+  background: var(--color-safe);
+  color: #031008;
+  box-shadow: 0 0 24px rgba(57, 255, 136, 0.3);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.startButton:active {
+  transform: scale(0.98);
+  box-shadow: 0 0 12px rgba(57, 255, 136, 0.25);
+}
+
+.startMain {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.startSub {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  opacity: 0.78;
+}
+
+@keyframes blink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}

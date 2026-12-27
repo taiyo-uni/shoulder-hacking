@@ -1,0 +1,245 @@
+.stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 14px;
+  overflow: hidden;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.safe {
+  color: var(--color-safe);
+  background: radial-gradient(circle at 50% 45%, rgba(57, 255, 136, 0.08) 0%, var(--bg-void) 72%);
+}
+
+.warning {
+  color: var(--color-warning);
+  background: radial-gradient(circle at 50% 45%, rgba(255, 176, 32, 0.14) 0%, var(--bg-void) 72%);
+}
+
+.danger {
+  color: var(--color-danger);
+  background: radial-gradient(circle at 50% 45%, rgba(255, 56, 85, 0.2) 0%, var(--bg-void) 72%);
+}
+
+.overlayTop {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 2;
+}
+
+.camLabel {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.statusBadge {
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  background: rgba(4, 7, 6, 0.78);
+}
+
+.scene {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+}
+
+.svgScene {
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+  overflow: visible;
+}
+
+.silhouetteTwitch {
+  animation: twitch 0.18s ease-in-out infinite alternate;
+}
+
+.typingArm {
+  transform-origin: 174px 150px;
+  animation: typingBob 0.28s ease-in-out infinite alternate;
+}
+
+.headSafe {
+  transform: translate(0, 0);
+  transition: transform 0.18s ease;
+}
+
+.headAlert {
+  transform: translate(-3px, -2px) rotate(-4deg);
+  transform-origin: 198px 110px;
+  transition: transform 0.15s ease;
+}
+
+.headTurned {
+  transform: translate(0, 2px) scale(1.06);
+  transform-origin: 198px 100px;
+  transition: transform 0.08s ease;
+}
+
+.scanBeam {
+  animation: beamFlicker 0.6s ease-in-out infinite alternate;
+}
+
+.alertMark {
+  position: absolute;
+  top: 8%;
+  right: 16%;
+  font-family: var(--font-mono);
+  font-size: 56px;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--color-warning);
+  text-shadow: 0 0 18px rgba(255, 176, 32, 0.85);
+  z-index: 4;
+  animation: alertBounce 0.22s ease-out;
+}
+
+.caughtBanner {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-mono);
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #fff;
+  background: rgba(255, 56, 85, 0.92);
+  padding: 10px 22px;
+  border-radius: 6px;
+  box-shadow: 0 0 36px rgba(255, 56, 85, 0.85);
+  z-index: 5;
+  white-space: nowrap;
+}
+
+.bonusPopup {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  z-index: 6;
+  white-space: nowrap;
+  animation: popupFloat 1.05s ease-out forwards;
+}
+
+.bonusCloseCall {
+  background: rgba(255, 176, 32, 0.95);
+  color: #1c1000;
+  box-shadow: 0 0 18px rgba(255, 176, 32, 0.65);
+}
+
+.bonusFeint {
+  background: rgba(57, 255, 136, 0.95);
+  color: #031008;
+  box-shadow: 0 0 18px rgba(57, 255, 136, 0.65);
+}
+
+.playerStatus {
+  display: flex;
+  justify-content: center;
+  z-index: 2;
+}
+
+.playerIdle,
+.playerPeek {
+  font-size: 12px;
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(10, 16, 14, 0.85);
+  border: 1px solid rgba(57, 255, 136, 0.25);
+}
+
+.playerIdle {
+  color: var(--text-muted);
+}
+
+.playerPeek {
+  color: var(--color-safe);
+  border-color: var(--color-safe);
+  box-shadow: 0 0 12px rgba(57, 255, 136, 0.25);
+}
+
+@keyframes typingBob {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-2.5px);
+  }
+}
+
+@keyframes twitch {
+  from {
+    transform: translateX(-1.5px);
+  }
+  to {
+    transform: translateX(1.5px);
+  }
+}
+
+@keyframes alertBounce {
+  0% {
+    transform: scale(0.4) translateY(10px);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.18) translateY(-2px);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes beamFlicker {
+  from {
+    opacity: 0.65;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes popupFloat {
+  0% {
+    transform: translate(-50%, 8px) scale(0.88);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(-50%, 0) scale(1.04);
+    opacity: 1;
+  }
+  75% {
+    transform: translate(-50%, -10px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -22px) scale(0.96);
+    opacity: 0;
+  }
+}

@@ -1,0 +1,146 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 12px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.topRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.timerBox {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.timerValue {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--color-safe);
+  line-height: 1;
+}
+
+.timerDanger .timerValue {
+  color: var(--color-danger);
+  text-shadow: 0 0 12px rgba(255, 56, 85, 0.55);
+  animation: pulseTimer 0.6s ease-in-out infinite;
+}
+
+.muteButton {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 6px 8px;
+  background: var(--bg-surface);
+}
+
+.muteButton:active {
+  color: var(--color-safe);
+  border-color: var(--color-safe);
+}
+
+.progressBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.progressMeta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.percentValue {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-safe);
+}
+
+.gaugeTrack {
+  width: 100%;
+  height: 10px;
+  background: #0c1711;
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.gaugeFill {
+  height: 100%;
+  background: linear-gradient(90deg, #1ecb65 0%, var(--color-safe) 100%);
+  box-shadow: 0 0 10px rgba(57, 255, 136, 0.45);
+  transition: width 0.05s linear;
+}
+
+.passwordBlock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.passwordChars {
+  display: flex;
+  gap: 4px;
+}
+
+.charCell {
+  width: 24px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border: 1px solid rgba(57, 255, 136, 0.16);
+  border-radius: 3px;
+}
+
+.charRevealed {
+  color: #031008;
+  background: var(--color-safe);
+  border-color: var(--color-safe);
+  box-shadow: 0 0 10px rgba(57, 255, 136, 0.45);
+  animation: charPop 0.24s ease-out;
+}
+
+@keyframes pulseTimer {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes charPop {
+  0% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}

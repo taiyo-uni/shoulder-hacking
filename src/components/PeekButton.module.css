@@ -1,0 +1,51 @@
+.wrapper {
+  padding: 12px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.peekButton {
+  width: 100%;
+  min-height: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 12px;
+  border: 2px solid var(--color-safe);
+  background: rgba(57, 255, 136, 0.08);
+  color: var(--color-safe);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.08s ease, background 0.1s ease, box-shadow 0.1s ease;
+}
+
+.peekButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.active {
+  background: var(--color-safe);
+  color: #031008;
+  transform: scale(0.985);
+  box-shadow: 0 0 28px rgba(57, 255, 136, 0.45);
+}
+
+.modeTag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.mainLabel {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+}

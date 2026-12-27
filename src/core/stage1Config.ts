@@ -1,0 +1,66 @@
+import type { StageConfig } from './types';
+
+export const STAGE_1_CONFIG: StageConfig = {
+  id: 'stage-1-cafe',
+  stageNumber: 1,
+  title: 'カフェでのショルダーハッキング',
+  timeLimitSec: 45,
+  targetPassword: 'P@ssw0rd',
+  // 約11.1秒の累計覗き見で100%到達
+  hackSpeedPerSec: 9.0,
+  caughtDelaySec: 0.9,
+  phases: [
+    {
+      id: 'PHASE_1',
+      minProgress: 0,
+      maxProgress: 40,
+      safeMinSec: 3.0,
+      safeMaxSec: 4.6,
+      warningDurationSec: 1.2,
+      dangerMinSec: 1.1,
+      dangerMaxSec: 1.4,
+      feintChance: 0,
+      heartbeatBpm: 92,
+    },
+    {
+      id: 'PHASE_2',
+      minProgress: 40,
+      maxProgress: 75,
+      safeMinSec: 2.0,
+      safeMaxSec: 3.4,
+      warningDurationSec: 0.8,
+      dangerMinSec: 1.0,
+      dangerMaxSec: 1.35,
+      feintChance: 0.35,
+      heartbeatBpm: 112,
+    },
+    {
+      id: 'PHASE_3',
+      minProgress: 75,
+      maxProgress: 100,
+      safeMinSec: 1.4,
+      safeMaxSec: 2.6,
+      warningDurationSec: 0.6,
+      dangerMinSec: 0.95,
+      dangerMaxSec: 1.25,
+      feintChance: 0.4,
+      heartbeatBpm: 146,
+    },
+  ],
+  scoring: {
+    clearBasePoints: 1000,
+    timeBonusPerSecond: 100,
+    closeCallBonus: 300,
+    feintSeeThroughBonus: 200,
+    closeCallWindowSec: 0.25,
+    rankThresholds: {
+      S: 3500,
+      A: 2800,
+      B: 2000,
+    },
+  },
+  countermeasures: [
+    '覗き見防止フィルターを貼り、斜め横からの視線を物理的に遮断しましょう。',
+    '離席時は必ず画面ロック（Win+L / Ctrl+Cmd+Q）をかけ、パスワード入力時は背後を確認しましょう。',
+  ],
+};
