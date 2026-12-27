@@ -5,6 +5,7 @@ import styles from './DefendStage.module.css';
 
 interface DefendStageProps {
   snapshot: MatchSnapshot;
+  feintCooldownMaxSec?: number;
   bonusPopup: BonusPopup | null;
   onLookBackPan: (pan: number, isDragging: boolean) => void;
   onTapNode: (nodeId: number) => void;
@@ -15,6 +16,7 @@ const NODE_LABELS = ['AUTH', 'KEY', 'SYNC', 'LOCK'];
 
 export function DefendStage({
   snapshot,
+  feintCooldownMaxSec = 5.0,
   bonusPopup,
   onLookBackPan,
   onTapNode,
@@ -27,9 +29,16 @@ export function DefendStage({
 
   const { attackerState, defenderState, isCaughtFlashing } = snapshot;
   const isWorking = defenderState.posture === 'WORKING';
+  const isTurning = defenderState.posture === 'TURNING';
   const isStunned = defenderState.posture === 'STUNNED';
   const isFeinting = defenderState.posture === 'FEINT';
-  const feintReady = defenderState.feintCooldownSec <= 0 && isWorking;
+  const onCooldown = defenderState.feintCooldownSec > 0;
+  const feintReady = !onCooldown && isWorking && !isCaughtFlashing;
+
+  // クールタイム進捗（0% -> 100% で使用可能）
+  const cooldownProgress = onCooldown
+    ? Math.min(1, Math.max(0, 1 - defenderState.feintCooldownSec / feintCooldownMaxSec))
+    : 1;
 
   const pan = defenderState.lookBackCameraPan; // 0 = 右(自分PC) / 1 = 左(隣席ハッカー)
   // width: 200% の左半分=隣席(translateX=0%)、右半分=自分PC(translateX=-50%)
@@ -38,7 +47,14 @@ export function DefendStage({
 
   const presence = attackerState.presenceIntensity;
   const botMotion = attackerState.botMotion;
-  const botLean = botMotion === 'PEEKING' ? 1 : botMotion === 'DUMMY' ? 0.28 : 0;
+  const isCaughtTarget = botMotion === 'PEEKING' || botMotion === 'EVADING';
+  // PEEKING / EVADING 中は連続値 leanPan (0..1) に応じてリアルに体を傾ける（回避途中で捕まる様子も表現）
+  const botLean =
+    botMotion === 'PEEKING' || botMotion === 'EVADING'
+      ? Math.max(0.25, attackerState.leanPan)
+      : botMotion === 'DUMMY'
+        ? 0.25
+        : 0;
 
   const showIntroHint = snapshot.elapsedPlaySec < 3.0 && pan < 0.08 && !isCaughtFlashing;
 
@@ -54,7 +70,7 @@ export function DefendStage({
     if (!isWorking || isCaughtFlashing) return;
 
     const dx = startXRef.current - e.clientX; // 左方向ドラッグで正の値
-    if (dx > 12 && !isDraggingLeftRef.current) {
+    if (dx > 10 && !isDraggingLeftRef.current) {
       isDraggingLeftRef.current = true;
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -66,7 +82,7 @@ export function DefendStage({
     if (isDraggingLeftRef.current) {
       e.preventDefault();
       const rect = viewportRef.current.getBoundingClientRect();
-      const fullDragPx = Math.max(120, rect.width * 0.56);
+      const fullDragPx = Math.max(110, rect.width * 0.45);
       const rawPan = Math.min(1, Math.max(0, dx / fullDragPx));
       onLookBackPan(rawPan, true);
     }
@@ -86,6 +102,16 @@ export function DefendStage({
     if (isDraggingLeftRef.current || !isWorking || isCaughtFlashing) return;
     onTapNode(nodeId);
   };
+
+  const statusText = isTurning
+    ? 'TURNING...'
+    : isFeinting
+      ? 'FEINT (0.6s)'
+      : isStunned
+        ? 'STUNNED'
+        : defenderState.underPressure
+          ? 'LOW_EFF'
+          : 'ACTIVE';
 
   return (
     <div className={styles.wrapper}>
@@ -143,9 +169,8 @@ export function DefendStage({
               {/* AIハッカー本体 */}
               <g
                 style={{
-                  transform: `translate(${botLean * 54}px, ${-botLean * 6}px) rotate(${botLean * 14}deg)`,
+                  transform: `translate(${botLean * 56}px, ${-botLean * 6}px) rotate(${botLean * 14}deg)`,
                   transformOrigin: '175px 380px',
-                  transition: 'transform 0.22s ease-out',
                 }}
               >
                 {/* 胴体・肩 */}
@@ -153,7 +178,7 @@ export function DefendStage({
                   d="M96 420 C102 278, 134 218, 192 218 C244 218, 268 278, 276 420 Z"
                   fill="#0f172a"
                   stroke={
-                    isCaughtFlashing && botMotion === 'PEEKING'
+                    isCaughtFlashing && isCaughtTarget
                       ? '#22d3ee'
                       : 'rgba(148,163,184,0.28)'
                   }
@@ -166,7 +191,7 @@ export function DefendStage({
                   r="50"
                   fill="#0f172a"
                   stroke={
-                    isCaughtFlashing && botMotion === 'PEEKING'
+                    isCaughtFlashing && isCaughtTarget
                       ? '#22d3ee'
                       : 'rgba(148,163,184,0.3)'
                   }
@@ -177,7 +202,7 @@ export function DefendStage({
                   fill="#1e293b"
                 />
                 {/* 視線 */}
-                {botMotion === 'PEEKING' ? (
+                {isCaughtTarget ? (
                   <>
                     <circle cx="222" cy="166" r="4.2" fill="#f97316" />
                     <circle cx="222" cy="166" r="9" fill="none" stroke="#f97316" strokeWidth="1.5" opacity="0.6" />
@@ -211,7 +236,7 @@ export function DefendStage({
               <div className={styles.stunOverlay}>
                 <span className={styles.stunCode}>NO THREAT DETECTED</span>
                 <span className={styles.stunTimer}>
-                  空振り硬直 {(Math.max(0, defenderState.stateDurationSec - defenderState.stateElapsedSec)).toFixed(1)}s
+                  空振り硬直 {Math.max(0, defenderState.stateDurationSec - defenderState.stateElapsedSec).toFixed(1)}s
                 </span>
               </div>
             )}
@@ -225,7 +250,7 @@ export function DefendStage({
             <div
               className={styles.edgeShadow}
               style={{
-                opacity: presence * 0.75,
+                opacity: presence * 0.78,
                 transform: `translateX(${(presence - 1) * 28}px) scaleY(${0.92 + presence * 0.1})`,
               }}
               aria-hidden="true"
@@ -242,7 +267,7 @@ export function DefendStage({
                 <div
                   className={styles.screenReflection}
                   style={{
-                    opacity: presence * 0.55,
+                    opacity: presence * 0.56,
                     transform: `translateX(${presence * 14}px)`,
                   }}
                   aria-hidden="true"
@@ -250,9 +275,7 @@ export function DefendStage({
 
                 <div className={styles.pcHeader}>
                   <span>LOCAL_TERMINAL // SEC_OPS</span>
-                  <span className={styles.pcSub}>
-                    {isFeinting ? 'FEINT...' : defenderState.underPressure ? 'LOW_EFF' : 'ACTIVE'}
-                  </span>
+                  <span className={styles.pcSub}>{statusText}</span>
                 </div>
 
                 <div className={styles.nodeGrid}>
@@ -276,7 +299,7 @@ export function DefendStage({
                 </div>
 
                 <div className={styles.pcHint}>
-                  光るノードをタップして作業完了（100%）を目指せ
+                  光るノードをタップして作業。気配が濃く居座ったら左スワイプで捕まえろ
                 </div>
               </div>
             </div>
@@ -301,26 +324,41 @@ export function DefendStage({
         {/* 現行犯キャッチ / 空振り上限 */}
         {isCaughtFlashing && snapshot.result === null && (
           <div className={styles.catchBanner} aria-live="assertive">
-            {botMotion === 'PEEKING' ? 'TARGET CAUGHT!' : 'MISS LIMIT REACHED'}
+            {isCaughtTarget ? 'TARGET CAUGHT!' : 'MISS LIMIT REACHED'}
           </div>
         )}
       </main>
 
-      {/* 下部ボタンは「フェイント」1つ（CT 5.0s） */}
-      <footer className={styles.controls}>
+      {/* 最下部固定バー：常時最前面に表示される「FEINT（咳払い・牽制）」ボタン */}
+      <footer className={styles.bottomBar}>
         <button
           type="button"
           id="btn-feint"
-          disabled={!feintReady || isCaughtFlashing}
-          className={styles.feintButton}
+          disabled={!feintReady}
+          className={`${styles.feintButton} ${feintReady ? styles.feintReady : styles.feintCooling}`}
           onClick={onFeint}
         >
-          <span className={styles.btnCode}>
-            {defenderState.feintCooldownSec > 0
-              ? `COOLDOWN ${defenderState.feintCooldownSec.toFixed(1)}s`
-              : 'FEINT // READY'}
+          {/* クールタイム回復プログレス背景 */}
+          <span
+            className={styles.feintProgressFill}
+            style={{ transform: `scaleX(${cooldownProgress})` }}
+            aria-hidden="true"
+          />
+
+          <span className={styles.feintContent}>
+            <span className={styles.feintLeft}>
+              <span className={styles.feintIndicator} aria-hidden="true" />
+              <span className={styles.btnMain}>FEINT（咳払い・牽制）</span>
+            </span>
+
+            <span className={styles.feintStatusBadge}>
+              {onCooldown
+                ? `CT ${defenderState.feintCooldownSec.toFixed(1)}s`
+                : isWorking
+                  ? 'READY'
+                  : 'BUSY'}
+            </span>
           </span>
-          <span className={styles.btnMain}>フェイント（咳払い・身じろぎ）</span>
         </button>
       </footer>
     </div>

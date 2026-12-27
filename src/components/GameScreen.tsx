@@ -9,6 +9,7 @@ interface GameScreenProps {
   snapshot: MatchSnapshot;
   focusTargets: FocusTargetSpec[];
   maxMissCount: number;
+  feintCooldownMaxSec: number;
   isMuted: boolean;
   bonusPopup: BonusPopup | null;
   onAttackInput: (payload: AttackInputPayload) => void;
@@ -22,6 +23,7 @@ export function GameScreen({
   snapshot,
   focusTargets,
   maxMissCount,
+  feintCooldownMaxSec,
   isMuted,
   bonusPopup,
   onAttackInput,
@@ -49,6 +51,7 @@ export function GameScreen({
       ) : (
         <DefendStage
           snapshot={snapshot}
+          feintCooldownMaxSec={feintCooldownMaxSec}
           bonusPopup={bonusPopup}
           onLookBackPan={onLookBackPan}
           onTapNode={onTapNode}

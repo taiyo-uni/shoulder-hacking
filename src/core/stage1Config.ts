@@ -11,6 +11,9 @@ export const STAGE_1_CONFIG: StageConfig = {
   botHackSpeedPerSec: 8.5,
   botAccelDelaySec: 2.0,
   botAccelMultiplier: 1.8, // 2秒放置後 -> 15.3%/秒
+  botDeepPeekThresholdSec: 1.5,
+  botShallowEvadeSec: 0.35,
+  botDeepEvadeSec: 0.7,
   defendWorkPerNode: 3.0,
   defendPressureEfficiency: 0.4, // 覗き見放置中は作業効率40% (+1.2%/タップ)
   defendNodeCooldownSec: 0.15,
@@ -19,7 +22,8 @@ export const STAGE_1_CONFIG: StageConfig = {
   defendFeintCooldownSec: 5.0,
   defendFeintLockSec: 0.6,
   defendFeintSafeLockoutSec: 3.0,
-  defendLookBackTriggerThreshold: 0.6,
+  defendLookBackTriggerThreshold: 0.22,
+  defendTurnDurationSec: 0.5,
   defendLookBackDurationSec: 0.75,
   exposureLeanThreshold: 0.25,
   peekActiveLeanThreshold: 0.68,

@@ -89,6 +89,14 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
               } else if (event.posture === 'LOOKING_BACK') {
                 sound.stopTypingLoop();
               }
+            } else if (snap.mode === 'DEFEND' && event.posture === 'TURNING') {
+              // 防衛側が振り向き始めた衣擦れ音と、AIハッカーの回避反応開始
+              sound.playClothRustle(0.06);
+              attackerBot.onDefenderStartTurning({
+                deepPeekThresholdSec: stageConfig.botDeepPeekThresholdSec,
+                shallowEvadeSec: stageConfig.botShallowEvadeSec,
+                deepEvadeSec: stageConfig.botDeepEvadeSec,
+              });
             }
             break;
           }
@@ -172,9 +180,13 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
       }
     },
     [
+      attackerBot,
       engine,
       showBonusPopup,
       sound,
+      stageConfig.botDeepEvadeSec,
+      stageConfig.botDeepPeekThresholdSec,
+      stageConfig.botShallowEvadeSec,
       stageConfig.id,
       stageConfig.scoring.closeCallBonus,
       stageConfig.scoring.defendFeintSuccessBonus,
@@ -211,7 +223,14 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
             collectedEvents.push(...engine.applyDefenderCommand(botCmd));
           }
         } else {
-          const { command, motionJustStarted } = attackerBot.update(deltaSec);
+          const defenderIsLooking =
+            preSnap.defenderState.posture === 'TURNING' ||
+            preSnap.defenderState.posture === 'LOOKING_BACK' ||
+            preSnap.defenderState.posture === 'STUNNED';
+          const { command, motionJustStarted } = attackerBot.update(
+            deltaSec,
+            defenderIsLooking
+          );
           if (motionJustStarted) {
             collectedEvents.push({
               type: 'BOT_PRESENCE_STARTED',

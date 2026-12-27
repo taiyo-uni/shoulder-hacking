@@ -38,6 +38,7 @@ export function App() {
             snapshot={snapshot}
             focusTargets={STAGE_1_CONFIG.focusTargets}
             maxMissCount={STAGE_1_CONFIG.defendMaxMissCount}
+            feintCooldownMaxSec={STAGE_1_CONFIG.defendFeintCooldownSec}
             isMuted={isMuted}
             bonusPopup={bonusPopup}
             onAttackInput={sendAttackInput}

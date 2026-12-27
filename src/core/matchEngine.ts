@@ -18,6 +18,10 @@ import type {
 
 export type RandomFn = () => number;
 
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
 /**
  * ATTACK / DEFEND の両モードを共通の attackerState / defenderState で処理する
  * UI・DOM・Web Audio 非依存の統合試合エンジン。
@@ -37,9 +41,10 @@ export class MatchEngine {
   private attackerDesiredPan = 0;
   private attackerAutoLockFocus = false;
 
-  // DEFENDモードの左ドラッグ状態
+  // DEFENDモードの左ドラッグ・0.5秒振り向き制御
   private defendDesiredLookBackPan = 0;
   private defendIsDraggingLookBack = false;
+  private turnStartPan = 0;
 
   private focusElapsedSec = 0;
   private focusDurationSec = 3.0;
@@ -80,6 +85,7 @@ export class MatchEngine {
     this.attackerAutoLockFocus = false;
     this.defendDesiredLookBackPan = 0;
     this.defendIsDraggingLookBack = false;
+    this.turnStartPan = 0;
 
     this.focusElapsedSec = 0;
     this.focusDurationSec = this.randomRange(
@@ -150,19 +156,18 @@ export class MatchEngine {
     if (cmd.type === 'SET_LOOK_BACK_PAN') {
       if (this.defender.posture !== 'WORKING') {
         this.defendIsDraggingLookBack = false;
-        this.defendDesiredLookBackPan = this.defender.posture === 'STUNNED' ? 1 : 0;
         return events;
       }
 
       this.defendIsDraggingLookBack = cmd.isDragging;
       this.defendDesiredLookBackPan = cmd.isDragging ? this.clamp01(cmd.pan) : 0;
 
-      // 60%以上左へドラッグした瞬間に振り返り判定を発火
+      // 一定以上左へドラッグした時点で0.5秒の振り向きモーションにコミット
       if (
         cmd.isDragging &&
         this.defendDesiredLookBackPan >= this.config.defendLookBackTriggerThreshold
       ) {
-        this.executeLookBackVerdict(events);
+        this.startDefenderTurn(events);
       }
       return events;
     }
@@ -192,7 +197,7 @@ export class MatchEngine {
 
     if (cmd.type === 'TRIGGER_LOOK_BACK') {
       if (this.defender.posture !== 'WORKING') return events;
-      this.executeLookBackVerdict(events);
+      this.startDefenderTurn(events);
       return events;
     }
 
@@ -211,9 +216,6 @@ export class MatchEngine {
     return events;
   }
 
-  /**
-   * DEFENDモードでフェイントがAIハッカーの覗き見を中断させたときに呼び出す
-   */
   public recordDefendFeintSuccess(): MatchEvent[] {
     this.defender.feintSuccessCount += 1;
     this.attacker.botMotion = 'IDLE';
@@ -260,7 +262,7 @@ export class MatchEngine {
     this.updateAttackerLeanPan(dt);
     this.updateAttackerExposure(events);
 
-    // DEFENDモードの各種タイマー
+    // DEFENDモードの各種クールダウン
     if (this.defender.feintCooldownSec > 0) {
       this.defender.feintCooldownSec = Math.max(0, this.defender.feintCooldownSec - dt);
     }
@@ -268,30 +270,44 @@ export class MatchEngine {
       this.defender.nodeCooldownSec = Math.max(0, this.defender.nodeCooldownSec - dt);
     }
 
-    // DEFENDモードの振り返りカメラ補間
-    if (this.mode === 'DEFEND') {
-      let targetPan = 0;
-      if (this.defender.posture === 'LOOKING_BACK' || this.defender.posture === 'STUNNED') {
-        targetPan = 1;
-      } else if (this.defendIsDraggingLookBack) {
-        targetPan = this.defendDesiredLookBackPan;
-      }
+    // 防衛側の状態経過時間を先に進める
+    this.defender.stateElapsedSec += dt;
+    this.defender.postureProgress =
+      this.defender.stateDurationSec > 0
+        ? this.clamp01(this.defender.stateElapsedSec / this.defender.stateDurationSec)
+        : 0;
 
-      if (this.defendIsDraggingLookBack && this.defender.posture === 'WORKING') {
-        const lerp = 1 - Math.exp(-20 * dt);
-        this.defender.lookBackCameraPan += (targetPan - this.defender.lookBackCameraPan) * lerp;
-      } else if (targetPan === 1) {
-        const lerp = 1 - Math.exp(-16 * dt);
-        this.defender.lookBackCameraPan += (1 - this.defender.lookBackCameraPan) * lerp;
+    // DEFENDモードのカメラ補間と0.5秒振り向き完了判定
+    if (this.mode === 'DEFEND') {
+      if (this.defender.posture === 'TURNING') {
+        const eased = easeInOutCubic(this.defender.postureProgress);
+        this.defender.lookBackCameraPan =
+          this.turnStartPan + (1 - this.turnStartPan) * eased;
+
+        // 0.5秒の振り向きが完了した瞬間に視認・キャッチ判定を実行
+        if (this.defender.stateElapsedSec >= this.defender.stateDurationSec) {
+          this.executeLookBackVerdict(events);
+          if (this.isCaughtFlashing) {
+            return events;
+          }
+        }
+      } else if (
+        this.defender.posture === 'LOOKING_BACK' ||
+        this.defender.posture === 'STUNNED'
+      ) {
+        this.defender.lookBackCameraPan = 1;
+      } else if (this.defendIsDraggingLookBack && this.defender.posture === 'WORKING') {
+        // コミット閾値未満のわずかな予備ドラッグ追従
+        const previewTarget = Math.min(0.18, this.defendDesiredLookBackPan * 0.75);
+        const lerp = 1 - Math.exp(-18 * dt);
+        this.defender.lookBackCameraPan +=
+          (previewTarget - this.defender.lookBackCameraPan) * lerp;
       } else if (this.defender.lookBackCameraPan > 0) {
         const returnSpeed = 1 / this.config.cameraReturnSec;
         this.defender.lookBackCameraPan = Math.max(
           0,
           this.defender.lookBackCameraPan - returnSpeed * dt
         );
-      }
-      if (Math.abs(targetPan - this.defender.lookBackCameraPan) < 0.006) {
-        this.defender.lookBackCameraPan = targetPan;
       }
     }
 
@@ -382,17 +398,11 @@ export class MatchEngine {
       }
     }
 
-    // 防衛側の状態経過時間更新
-    this.defender.stateElapsedSec += dt;
-    this.defender.postureProgress =
-      this.defender.stateDurationSec > 0
-        ? this.clamp01(this.defender.stateElapsedSec / this.defender.stateDurationSec)
-        : 0;
-
-    // DEFENDモードの STUNNED / FEINT / LOOKING_BACK 自動復帰
+    // DEFENDモードの STUNNED / FEINT / LOOKING_BACK 自動復帰（TURNINGは上で判定遷移済み）
     if (
       this.mode === 'DEFEND' &&
       this.defender.posture !== 'WORKING' &&
+      this.defender.posture !== 'TURNING' &&
       this.defender.stateElapsedSec >= this.defender.stateDurationSec
     ) {
       this.transitionDefenderPosture('WORKING', 999, events);
@@ -425,14 +435,23 @@ export class MatchEngine {
     };
   }
 
+  private startDefenderTurn(events: MatchEvent[]): void {
+    this.defendIsDraggingLookBack = false;
+    this.defendDesiredLookBackPan = 1;
+    this.turnStartPan = this.defender.lookBackCameraPan;
+    this.transitionDefenderPosture('TURNING', this.config.defendTurnDurationSec, events);
+  }
+
   private executeLookBackVerdict(events: MatchEvent[]): void {
     this.defendIsDraggingLookBack = false;
     this.defendDesiredLookBackPan = 1;
     this.defender.lookBackCameraPan = 1;
 
+    // 0.5秒経過時点でまだPEEKINGまたは回避動作途中（EVADING）であれば現行犯キャッチ成功！
+    // 浅い覗き見（<1.5s）だった場合は0.35sで既にIDLEへ戻り切っているため空振りになる。
     const caught =
       this.mode === 'DEFEND'
-        ? this.attacker.botMotion === 'PEEKING'
+        ? this.attacker.botMotion === 'PEEKING' || this.attacker.botMotion === 'EVADING'
         : this.attacker.isExposed;
 
     if (caught) {
@@ -497,7 +516,7 @@ export class MatchEngine {
 
   private updateAttackerLeanPan(dt: number): void {
     if (this.attacker.isTouching) {
-      const speed = this.mode === 'ATTACK' ? 20 : 8;
+      const speed = this.mode === 'ATTACK' ? 20 : 12;
       const lerp = 1 - Math.exp(-speed * dt);
       this.attacker.leanPan += (this.attackerDesiredPan - this.attacker.leanPan) * lerp;
       if (Math.abs(this.attackerDesiredPan - this.attacker.leanPan) < 0.004) {

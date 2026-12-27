@@ -8,9 +8,15 @@ export type ScoreRank = 'S' | 'A' | 'B' | 'C';
 
 export type FocusTargetId = 'PASSWORD_FIELD' | 'TWO_FA_TOAST' | 'STICKY_NOTE';
 
-export type DefenderPosture = 'WORKING' | 'WARNING' | 'FEINT' | 'LOOKING_BACK' | 'STUNNED';
+export type DefenderPosture =
+  | 'WORKING'
+  | 'WARNING'
+  | 'FEINT'
+  | 'TURNING'
+  | 'LOOKING_BACK'
+  | 'STUNNED';
 
-export type BotMotionType = 'IDLE' | 'DUMMY' | 'PEEKING';
+export type BotMotionType = 'IDLE' | 'DUMMY' | 'PEEKING' | 'EVADING';
 
 export type MatchEndReason =
   | 'HACK_COMPLETE'      // 攻撃側が解析100%達成
@@ -85,6 +91,12 @@ export interface StageConfig {
   botAccelDelaySec: number;
   /** DEFENDモードで加速時の倍率 */
   botAccelMultiplier: number;
+  /** DEFENDモードでAIハッカーが集中して反応が鈍くなる覗き見経過秒数（1.5秒） */
+  botDeepPeekThresholdSec: number;
+  /** 浅い覗き見（1.5秒未満）時のAIハッカー回避所要秒数（0.35秒） */
+  botShallowEvadeSec: number;
+  /** 深い覗き見（1.5秒以上）時のAIハッカー回避所要秒数（0.70秒） */
+  botDeepEvadeSec: number;
   /** DEFENDモードのノード1タップあたりの通常作業進捗（%） */
   defendWorkPerNode: number;
   /** DEFENDモードで覗き見放置中の作業効率倍率（0.4 = 40%） */
@@ -101,8 +113,10 @@ export interface StageConfig {
   defendFeintLockSec: number;
   /** DEFENDモードでフェイント成功後にAIが覗き見しない安全時間（秒） */
   defendFeintSafeLockoutSec: number;
-  /** DEFENDモードで左ドラッグが振り返り判定に入る閾値（0..1） */
+  /** DEFENDモードで左ドラッグが振り向きモーションを開始するコミット閾値（0..1） */
   defendLookBackTriggerThreshold: number;
+  /** DEFENDモードで振り向き始めてから視認・判定するまでの所要時間（0.5秒） */
+  defendTurnDurationSec: number;
   /** DEFENDモードの振り返りカメラ確認演出時間（秒） */
   defendLookBackDurationSec: number;
   /** 覗き込みが発覚対象になる leanPan 閾値 */
