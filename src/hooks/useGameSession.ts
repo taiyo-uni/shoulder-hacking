@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../core/gameEngine';
-import type { GameEvent, GameSnapshot, StageConfig } from '../core/types';
+import type { GameEvent, GameSnapshot, GazePoint, StageConfig } from '../core/types';
 import { SoundEngine } from '../services/soundEngine';
 import { getBestScore, saveBestScore } from '../services/storage';
 
@@ -18,8 +18,7 @@ export interface UseGameSessionReturn {
   isMuted: boolean;
   bonusPopup: BonusPopup | null;
   startMission: () => void;
-  startPeeking: () => void;
-  stopPeeking: () => void;
+  updateInput: (isTouching: boolean, targetPan: number, gaze: GazePoint | null) => void;
   toggleMute: () => void;
 }
 
@@ -65,19 +64,24 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
       for (const event of events) {
         switch (event.type) {
           case 'TARGET_STATE_CHANGED': {
-            const snap = engine.getSnapshot();
             if (event.targetState === 'SAFE') {
-              sound.stopHeartbeatLoop();
               sound.startTypingLoop();
             } else if (event.targetState === 'WARNING' || event.targetState === 'FEINT') {
+              // 予兆時はタイピング音をピタッと止め、微かな衣擦れ音のみ鳴らす
               sound.stopTypingLoop();
-              sound.startHeartbeatLoop(snap.heartbeatBpm);
+              sound.playClothRustle();
             } else if (event.targetState === 'DANGER') {
-              sound.stopAllLoops();
-              sound.playTurnAlert();
+              sound.stopTypingLoop();
             }
             break;
           }
+          case 'TENSION_CHANGED':
+            if (event.tensionActive) {
+              sound.startTensionHeartbeatLoop(event.heartbeatBpm ?? 138);
+            } else {
+              sound.stopTensionHeartbeatLoop();
+            }
+            break;
           case 'CLOSE_CALL':
             sound.playBonusChime(true);
             showBonusPopup({
@@ -181,25 +185,18 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
     runLoop();
   }, [handleEvents, runLoop]);
 
-  const startPeeking = useCallback(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    const events = engine.setPeeking(true);
-    if (events.length > 0) {
-      handleEvents(events);
+  const updateInput = useCallback(
+    (isTouching: boolean, targetPan: number, gaze: GazePoint | null) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const events = engine.setInputState(isTouching, targetPan, gaze);
+      if (events.length > 0) {
+        handleEvents(events);
+      }
       setSnapshot(engine.getSnapshot());
-    }
-  }, [handleEvents]);
-
-  const stopPeeking = useCallback(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    const events = engine.setPeeking(false);
-    if (events.length > 0) {
-      handleEvents(events);
-      setSnapshot(engine.getSnapshot());
-    }
-  }, [handleEvents]);
+    },
+    [handleEvents]
+  );
 
   const toggleMute = useCallback(() => {
     const sound = soundRef.current;
@@ -215,8 +212,9 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
         if (snap.screen === 'PLAYING' && !snap.isCaughtFlashing) {
           if (snap.targetState === 'SAFE') {
             sound.startTypingLoop();
-          } else if (snap.targetState === 'WARNING' || snap.targetState === 'FEINT') {
-            sound.startHeartbeatLoop(snap.heartbeatBpm);
+          }
+          if (snap.tensionHeartbeatActive) {
+            sound.startTensionHeartbeatLoop(snap.heartbeatBpm);
           }
         }
       }
@@ -224,9 +222,8 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
     });
   }, []);
 
-  // ウィンドウがフォーカスを失った場合は強制的に覗き見を解除
   useEffect(() => {
-    const handleBlur = () => stopPeeking();
+    const handleBlur = () => updateInput(false, 0, null);
     window.addEventListener('blur', handleBlur);
     document.addEventListener('visibilitychange', handleBlur);
 
@@ -239,7 +236,7 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
       }
       soundRef.current?.dispose();
     };
-  }, [stopLoop, stopPeeking]);
+  }, [stopLoop, updateInput]);
 
   return {
     snapshot,
@@ -248,8 +245,7 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
     isMuted,
     bonusPopup,
     startMission,
-    startPeeking,
-    stopPeeking,
+    updateInput,
     toggleMute,
   };
 }

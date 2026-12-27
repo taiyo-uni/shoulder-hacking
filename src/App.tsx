@@ -13,8 +13,7 @@ export function App() {
     isMuted,
     bonusPopup,
     startMission,
-    startPeeking,
-    stopPeeking,
+    updateInput,
     toggleMute,
   } = useGameSession(STAGE_1_CONFIG);
 
@@ -33,10 +32,10 @@ export function App() {
         {snapshot.screen === 'PLAYING' && (
           <GameScreen
             snapshot={snapshot}
+            focusTargets={STAGE_1_CONFIG.focusTargets}
             isMuted={isMuted}
             bonusPopup={bonusPopup}
-            onPeekStart={startPeeking}
-            onPeekEnd={stopPeeking}
+            onInputChange={updateInput}
             onToggleMute={toggleMute}
           />
         )}

@@ -2,13 +2,9 @@ export type ScreenState = 'TITLE' | 'PLAYING' | 'RESULT';
 
 /**
  * ターゲット（隣の席の会社員）の内部状態
- * NOTE: FEINT は演出上 WARNING と完全に同じに見えるように扱う
  */
 export type TargetState = 'SAFE' | 'WARNING' | 'FEINT' | 'DANGER';
 
-/**
- * プレイヤーの操作状態
- */
 export type PlayerState = 'IDLE' | 'PEEKING';
 
 export type FailReason = 'CAUGHT' | 'TIMEOUT';
@@ -16,6 +12,20 @@ export type FailReason = 'CAUGHT' | 'TIMEOUT';
 export type ScoreRank = 'S' | 'A' | 'B' | 'C';
 
 export type DifficultyTierId = 'PHASE_1' | 'PHASE_2' | 'PHASE_3';
+
+export type FocusTargetId = 'PASSWORD_FIELD' | 'TWO_FA_TOAST' | 'STICKY_NOTE';
+
+export interface FocusTargetSpec {
+  id: FocusTargetId;
+  label: string;
+  /** 覗き込みビューポート正規化座標 (0..1) での当たり判定矩形 */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** 視線フォーカス円と判定する半径マージン */
+  hitPadding: number;
+}
 
 export interface DifficultyPhaseConfig {
   id: DifficultyTierId;
@@ -49,10 +59,20 @@ export interface StageConfig {
   title: string;
   timeLimitSec: number;
   targetPassword: string;
-  /** 覗き見1秒あたりの解析進捗（%） */
+  /** 視線フォーカス一致時の1秒あたり解析進捗（%） */
   hackSpeedPerSec: number;
   /** 発覚後、結果画面に遷移するまでの演出時間（秒） */
   caughtDelaySec: number;
+  /** 指を離してからカメラが SAFE(0.0) に戻りきる時間（秒） */
+  cameraReturnSec: number;
+  /** この値を超えて右にカメラがある状態で DANGER になると目が合う */
+  dangerExposurePanThreshold: number;
+  /** この値以上で覗き込み成立（フォーカス解析が可能） */
+  peekActivePanThreshold: number;
+  /** フォーカス対象切り替え間隔（秒） */
+  focusSwitchMinSec: number;
+  focusSwitchMaxSec: number;
+  focusTargets: FocusTargetSpec[];
   phases: DifficultyPhaseConfig[];
   scoring: ScoreConfig;
   countermeasures: [string, string];
@@ -83,6 +103,8 @@ export type GameEventType =
   | 'CLOSE_CALL'
   | 'FEINT_SEE_THROUGH'
   | 'CHAR_REVEALED'
+  | 'FOCUS_SWITCHED'
+  | 'TENSION_CHANGED'
   | 'CAUGHT'
   | 'CLEAR'
   | 'TIMEOUT';
@@ -94,27 +116,42 @@ export interface GameEvent {
   bonusPoints?: number;
   revealedChar?: string;
   revealedCount?: number;
+  focusTargetId?: FocusTargetId;
+  tensionActive?: boolean;
+  heartbeatBpm?: number;
+}
+
+export interface GazePoint {
+  x: number;
+  y: number;
 }
 
 export interface GameSnapshot {
   screen: ScreenState;
   targetState: TargetState;
-  /** UIに公開する見た目上の状態（FEINTをWARNINGとしてマスク） */
-  displayTargetState: Exclude<TargetState, 'FEINT'>;
   playerState: PlayerState;
   phaseId: DifficultyTierId;
   heartbeatBpm: number;
+  /** 後半（75%以上）で常時うっすら鳴る緊張心拍音のON/OFF（予兆とは無関係） */
+  tensionHeartbeatActive: boolean;
   timeLimitSec: number;
   remainingTimeSec: number;
   progress: number;
   revealedPassword: string;
   revealedCount: number;
-  /** 現在の状態に入ってからの経過時間 / 持続時間（アニメーション同期用） */
+  /** 0.0 (自分のスマホ / SAFE) 〜 1.0 (隣の席PC / PEEK) */
+  cameraPan: number;
+  isTouching: boolean;
+  gaze: GazePoint | null;
+  activeFocusTargetId: FocusTargetId;
+  isFocusingTarget: boolean;
+  /** PC画面のリアルタイム文字入力の進み具合（SAFE中のみ進む） */
+  typingCharIndex: number;
+  /** 現在の状態に入ってからの経過比率 0.0..1.0（リアルな頭・肩・手の予備動作に使用） */
+  stateProgress: number;
   stateElapsedSec: number;
   stateDurationSec: number;
-  /** 失敗演出中（赤フラッシュ中） */
   isCaughtFlashing: boolean;
-  /** ボーナス計測 */
   closeCallCount: number;
   feintSeeThroughCount: number;
   liveBonusScore: number;

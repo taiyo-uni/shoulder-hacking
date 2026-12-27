@@ -2,9 +2,11 @@ import { calculateScoreBreakdown } from './scoreCalculator';
 import type {
   DifficultyPhaseConfig,
   FailReason,
+  FocusTargetId,
   GameEvent,
   GameResult,
   GameSnapshot,
+  GazePoint,
   PlayerState,
   ScreenState,
   StageConfig,
@@ -15,8 +17,8 @@ export type RandomFn = () => number;
 
 /**
  * UI / DOM / Web Audio に依存しない純粋なゲームエンジン。
- * 将来の iOS アプリ化（React Native / Swift 移植等）を想定し、
- * すべての状態遷移・タイマー・判定をここに集約する。
+ * カメラパン、視線フォーカス追従、3箇所のターゲットローテーション、
+ * ターゲットのリアルな気配遷移、スコア判定をすべてここで管理する。
  */
 export class GameEngine {
   private readonly config: StageConfig;
@@ -30,16 +32,35 @@ export class GameEngine {
   private progress = 0;
   private revealedCount = 0;
 
+  // 1人称カメラ・操作状態
+  private cameraPan = 0; // 0 = SAFE(自分), 1 = PEEK(隣席PC)
+  private desiredPan = 0;
+  private isTouching = false;
+  private gaze: GazePoint | null = null;
+  private isFocusingTarget = false;
+
+  // フォーカス対象ローテーション
+  private activeFocusTargetId: FocusTargetId;
+  private focusElapsedSec = 0;
+  private focusDurationSec = 3.0;
+
+  // PC画面リアルタイム入力演出用カウンタ
+  private typingTimerSec = 0;
+  private typingCharIndex = 0;
+
+  // 後半緊張心拍音（予兆とは無関係・75%以上で常時ON）
+  private tensionHeartbeatActive = false;
+
   private stateElapsedSec = 0;
   private stateDurationSec = 3.2;
 
   private caughtDelayElapsedSec = 0;
   private isCaughtFlashing = false;
 
-  // ボーナス判定用フラグ（1回の予兆/フェイントにつき最大1回）
+  // ボーナス判定フラグ
   private warningAwardedCloseCall = false;
+  private warningHadExposure = false;
   private feintAbandoned = false;
-  private warningHadPeek = false;
 
   private closeCallCount = 0;
   private feintSeeThroughCount = 0;
@@ -49,6 +70,7 @@ export class GameEngine {
     this.config = config;
     this.random = random;
     this.remainingTimeSec = config.timeLimitSec;
+    this.activeFocusTargetId = config.focusTargets[0].id;
   }
 
   public startGame(): GameEvent[] {
@@ -58,12 +80,30 @@ export class GameEngine {
     this.remainingTimeSec = this.config.timeLimitSec;
     this.progress = 0;
     this.revealedCount = 0;
+
+    this.cameraPan = 0;
+    this.desiredPan = 0;
+    this.isTouching = false;
+    this.gaze = null;
+    this.isFocusingTarget = false;
+
+    this.activeFocusTargetId = this.config.focusTargets[0].id;
+    this.focusElapsedSec = 0;
+    this.focusDurationSec = this.randomRange(
+      this.config.focusSwitchMinSec,
+      this.config.focusSwitchMaxSec
+    );
+
+    this.typingTimerSec = 0;
+    this.typingCharIndex = 0;
+    this.tensionHeartbeatActive = false;
+
     this.stateElapsedSec = 0;
     this.caughtDelayElapsedSec = 0;
     this.isCaughtFlashing = false;
     this.warningAwardedCloseCall = false;
+    this.warningHadExposure = false;
     this.feintAbandoned = false;
-    this.warningHadPeek = false;
     this.closeCallCount = 0;
     this.feintSeeThroughCount = 0;
     this.result = null;
@@ -71,48 +111,39 @@ export class GameEngine {
     const phase = this.getCurrentPhase();
     this.stateDurationSec = this.randomRange(phase.safeMinSec, phase.safeMaxSec);
 
-    return [{ type: 'TARGET_STATE_CHANGED', targetState: 'SAFE' }];
+    return [
+      { type: 'TARGET_STATE_CHANGED', targetState: 'SAFE' },
+      { type: 'FOCUS_SWITCHED', focusTargetId: this.activeFocusTargetId },
+      { type: 'TENSION_CHANGED', tensionActive: false, heartbeatBpm: phase.heartbeatBpm },
+    ];
   }
 
-  public setPeeking(isPeeking: boolean): GameEvent[] {
+  /**
+   * タッチ/ドラッグ中の入力状態を更新する
+   * @param isTouching 指またはマウスボタンを押しているか
+   * @param targetPan 右ドラッグから算出した目標カメラ位置 (0..1)
+   * @param gaze ビューポート内の正規化視線座標 (0..1, 0..1)
+   */
+  public setInputState(
+    isTouching: boolean,
+    targetPan: number,
+    gaze: GazePoint | null
+  ): GameEvent[] {
     if (this.screen !== 'PLAYING' || this.isCaughtFlashing) {
       return [];
     }
 
-    const nextState: PlayerState = isPeeking ? 'PEEKING' : 'IDLE';
-    if (nextState === this.playerState) {
-      return [];
-    }
-
     const events: GameEvent[] = [];
+    this.isTouching = isTouching;
+    this.desiredPan = isTouching ? this.clamp01(targetPan) : 0;
+    this.gaze = isTouching && gaze ? { x: this.clamp01(gaze.x), y: this.clamp01(gaze.y) } : null;
 
-    if (!isPeeking) {
-      // 指を離した瞬間の判定
-      if (this.targetState === 'WARNING' && !this.warningAwardedCloseCall) {
-        const remainingWarning = this.stateDurationSec - this.stateElapsedSec;
-        if (remainingWarning >= 0 && remainingWarning <= this.config.scoring.closeCallWindowSec) {
-          this.warningAwardedCloseCall = true;
-          this.closeCallCount += 1;
-          events.push({
-            type: 'CLOSE_CALL',
-            bonusPoints: this.config.scoring.closeCallBonus,
-          });
-        }
-      } else if (this.targetState === 'FEINT') {
-        // フェイント中に1度でも離したら見破りボーナス対象外
-        this.feintAbandoned = true;
-      }
-    } else if (this.targetState === 'WARNING') {
-      this.warningHadPeek = true;
+    if (!isTouching && this.targetState === 'FEINT') {
+      // フェイント中に指を離したら見破りボーナス対象外
+      this.feintAbandoned = true;
     }
 
-    this.playerState = nextState;
-
-    // DANGER 中に覗き見開始した瞬間に即発覚
-    if (this.playerState === 'PEEKING' && this.targetState === 'DANGER') {
-      this.triggerCaught(events);
-    }
-
+    this.updatePlayerExposure(events);
     return events;
   }
 
@@ -121,7 +152,6 @@ export class GameEngine {
       return [];
     }
 
-    // タブ復帰時などの極端なフレーム飛びをクランプ
     const dt = Math.min(Math.max(rawDeltaSec, 0), 0.1);
     const events: GameEvent[] = [];
 
@@ -136,14 +166,37 @@ export class GameEngine {
     // 制限時間カウントダウン
     this.remainingTimeSec = Math.max(0, this.remainingTimeSec - dt);
 
-    // 覗き見中かつ DANGER なら即アウト
-    if (this.playerState === 'PEEKING' && this.targetState === 'DANGER') {
+    // カメラ位置の補間（覗き込み時は機敏に追従、離したときは約0.18秒でSAFEへ戻る）
+    this.updateCameraPan(dt);
+    this.updatePlayerExposure(events);
+
+    // カメラがまだ右（覗き込み側）にあり、ターゲットがDANGERなら即発覚
+    if (
+      this.targetState === 'DANGER' &&
+      this.cameraPan > this.config.dangerExposurePanThreshold
+    ) {
       this.triggerCaught(events);
       return events;
     }
 
-    // 覗き見中なら解析を進める
-    if (this.playerState === 'PEEKING') {
+    // PC画面リアルタイム入力カウンタは SAFE 中のみ進行する
+    if (this.targetState === 'SAFE') {
+      this.typingTimerSec += dt;
+      if (this.typingTimerSec >= 0.11) {
+        this.typingTimerSec -= 0.11;
+        this.typingCharIndex = (this.typingCharIndex + 1) % 64;
+      }
+    }
+
+    // フォーカス対象ローテーション
+    this.focusElapsedSec += dt;
+    if (this.focusElapsedSec >= this.focusDurationSec) {
+      this.switchFocusTarget(events);
+    }
+
+    // 覗き込み成立＆視線フォーカス一致時のみ解析が進む
+    this.isFocusingTarget = this.checkGazeOnActiveTarget();
+    if (this.isFocusingTarget) {
       this.progress = Math.min(100, this.progress + this.config.hackSpeedPerSec * dt);
       const nextRevealedCount = this.calculateRevealedCount(this.progress);
       if (nextRevealedCount > this.revealedCount) {
@@ -155,8 +208,14 @@ export class GameEngine {
         });
       }
 
-      if (this.targetState === 'WARNING') {
-        this.warningHadPeek = true;
+      // 後半（75%以上）に入ったら予兆とは無関係の常時心拍音を有効化
+      if (!this.tensionHeartbeatActive && this.progress >= 75) {
+        this.tensionHeartbeatActive = true;
+        events.push({
+          type: 'TENSION_CHANGED',
+          tensionActive: true,
+          heartbeatBpm: this.getCurrentPhase().heartbeatBpm,
+        });
       }
 
       if (this.progress >= 100) {
@@ -182,7 +241,6 @@ export class GameEngine {
 
   public getSnapshot(): GameSnapshot {
     const phase = this.getCurrentPhase();
-    const displayTargetState = this.targetState === 'FEINT' ? 'WARNING' : this.targetState;
     const liveBonusScore =
       this.closeCallCount * this.config.scoring.closeCallBonus +
       this.feintSeeThroughCount * this.config.scoring.feintSeeThroughBonus;
@@ -190,15 +248,22 @@ export class GameEngine {
     return {
       screen: this.screen,
       targetState: this.targetState,
-      displayTargetState,
       playerState: this.playerState,
       phaseId: phase.id,
       heartbeatBpm: phase.heartbeatBpm,
+      tensionHeartbeatActive: this.tensionHeartbeatActive,
       timeLimitSec: this.config.timeLimitSec,
       remainingTimeSec: this.remainingTimeSec,
       progress: this.progress,
       revealedPassword: this.getRevealedPassword(),
       revealedCount: this.revealedCount,
+      cameraPan: this.cameraPan,
+      isTouching: this.isTouching,
+      gaze: this.gaze,
+      activeFocusTargetId: this.activeFocusTargetId,
+      isFocusingTarget: this.isFocusingTarget,
+      typingCharIndex: this.typingCharIndex,
+      stateProgress: this.stateDurationSec > 0 ? this.clamp01(this.stateElapsedSec / this.stateDurationSec) : 0,
       stateElapsedSec: this.stateElapsedSec,
       stateDurationSec: this.stateDurationSec,
       isCaughtFlashing: this.isCaughtFlashing,
@@ -207,6 +272,78 @@ export class GameEngine {
       liveBonusScore,
       result: this.result,
     };
+  }
+
+  private updateCameraPan(dt: number): void {
+    if (this.isTouching) {
+      // ドラッグ中は滑らかかつレスポンス良く追従
+      const lerp = 1 - Math.exp(-18 * dt);
+      this.cameraPan = this.cameraPan + (this.desiredPan - this.cameraPan) * lerp;
+      if (Math.abs(this.desiredPan - this.cameraPan) < 0.005) {
+        this.cameraPan = this.desiredPan;
+      }
+      return;
+    }
+
+    // 指を離したら約 cameraReturnSec (0.18秒) で 0.0 まで直線＋減衰で戻る
+    if (this.cameraPan > 0) {
+      const returnSpeed = 1 / this.config.cameraReturnSec;
+      this.cameraPan = Math.max(0, this.cameraPan - returnSpeed * dt);
+    }
+  }
+
+  private updatePlayerExposure(events: GameEvent[]): void {
+    const isExposed = this.cameraPan > this.config.dangerExposurePanThreshold;
+    const nextPlayerState: PlayerState = isExposed ? 'PEEKING' : 'IDLE';
+
+    if (this.targetState === 'WARNING') {
+      if (isExposed) {
+        this.warningHadExposure = true;
+      } else if (this.warningHadExposure && !this.warningAwardedCloseCall) {
+        // 本物の予兆終了直前 0.25秒以内に安全圏へ退避できたら CLOSE CALL
+        const remainingWarning = this.stateDurationSec - this.stateElapsedSec;
+        if (remainingWarning >= 0 && remainingWarning <= this.config.scoring.closeCallWindowSec) {
+          this.warningAwardedCloseCall = true;
+          this.closeCallCount += 1;
+          events.push({
+            type: 'CLOSE_CALL',
+            bonusPoints: this.config.scoring.closeCallBonus,
+          });
+        }
+      }
+    } else if (this.targetState === 'FEINT' && !isExposed) {
+      this.feintAbandoned = true;
+    }
+
+    this.playerState = nextPlayerState;
+  }
+
+  private checkGazeOnActiveTarget(): boolean {
+    if (!this.isTouching || !this.gaze) return false;
+    if (this.cameraPan < this.config.peekActivePanThreshold) return false;
+
+    const target = this.config.focusTargets.find((t) => t.id === this.activeFocusTargetId);
+    if (!target) return false;
+
+    const left = target.x - target.hitPadding;
+    const right = target.x + target.width + target.hitPadding;
+    const top = target.y - target.hitPadding;
+    const bottom = target.y + target.height + target.hitPadding;
+
+    return this.gaze.x >= left && this.gaze.x <= right && this.gaze.y >= top && this.gaze.y <= bottom;
+  }
+
+  private switchFocusTarget(events: GameEvent[]): void {
+    const targets = this.config.focusTargets;
+    const candidates = targets.filter((t) => t.id !== this.activeFocusTargetId);
+    const next = candidates[Math.floor(this.random() * candidates.length)] ?? targets[0];
+    this.activeFocusTargetId = next.id;
+    this.focusElapsedSec = 0;
+    this.focusDurationSec = this.randomRange(
+      this.config.focusSwitchMinSec,
+      this.config.focusSwitchMaxSec
+    );
+    events.push({ type: 'FOCUS_SWITCHED', focusTargetId: next.id });
   }
 
   private getCurrentPhase(): DifficultyPhaseConfig {
@@ -227,10 +364,10 @@ export class GameEngine {
       const isFeint = phase.feintChance > 0 && this.random() < phase.feintChance;
       this.targetState = isFeint ? 'FEINT' : 'WARNING';
       this.stateDurationSec = phase.warningDurationSec;
+      const exposedNow = this.cameraPan > this.config.dangerExposurePanThreshold;
       this.warningAwardedCloseCall = false;
-      this.warningHadPeek = this.playerState === 'PEEKING';
-      // フェイント突入時点で覗き見していない場合は見破り対象外
-      this.feintAbandoned = this.playerState !== 'PEEKING';
+      this.warningHadExposure = exposedNow;
+      this.feintAbandoned = !exposedNow;
       events.push({
         type: 'TARGET_STATE_CHANGED',
         previousState,
@@ -247,15 +384,14 @@ export class GameEngine {
         previousState,
         targetState: 'DANGER',
       });
-      // 切り替わった瞬間にまだ覗き見していれば即発覚
-      if (this.playerState === 'PEEKING') {
+      if (this.cameraPan > this.config.dangerExposurePanThreshold) {
         this.triggerCaught(events);
       }
       return;
     }
 
     if (previousState === 'FEINT') {
-      if (!this.feintAbandoned && this.playerState === 'PEEKING' && this.warningHadPeek) {
+      if (!this.feintAbandoned && this.cameraPan > this.config.dangerExposurePanThreshold) {
         this.feintSeeThroughCount += 1;
         events.push({
           type: 'FEINT_SEE_THROUGH',
@@ -286,7 +422,7 @@ export class GameEngine {
     if (this.isCaughtFlashing) return;
     this.isCaughtFlashing = true;
     this.caughtDelayElapsedSec = 0;
-    this.playerState = 'PEEKING';
+    this.isFocusingTarget = false;
     events.push({ type: 'CAUGHT' });
   }
 
@@ -295,6 +431,9 @@ export class GameEngine {
     this.progress = 100;
     this.revealedCount = this.config.targetPassword.length;
     this.playerState = 'IDLE';
+    this.isTouching = false;
+    this.isFocusingTarget = false;
+    this.tensionHeartbeatActive = false;
 
     const score = calculateScoreBreakdown({
       cleared: true,
@@ -320,6 +459,9 @@ export class GameEngine {
     this.screen = 'RESULT';
     this.isCaughtFlashing = false;
     this.playerState = 'IDLE';
+    this.isTouching = false;
+    this.isFocusingTarget = false;
+    this.tensionHeartbeatActive = false;
 
     const score = calculateScoreBreakdown({
       cleared: false,
@@ -353,5 +495,9 @@ export class GameEngine {
 
   private randomRange(min: number, max: number): number {
     return min + this.random() * (max - min);
+  }
+
+  private clamp01(value: number): number {
+    return Math.min(1, Math.max(0, value));
   }
 }

@@ -43,7 +43,7 @@ export function TitleScreen({ stageNumber, stageTitle, bestScore, onStart }: Tit
         <p className={styles.subtitle}>{stageTitle}</p>
 
         <p className={styles.rule}>
-          長押しで隣席のPCを解析。振り向き予兆（!）が出たら即座に手を離せ。
+          右へドラッグで隣のPCを覗き見し、光る箇所に指（視線）を合わせ続けろ。タイピング音が止まったら即座に手を離せ。
         </p>
 
         {bestScore > 0 && (

@@ -1,17 +1,17 @@
 /**
  * Web Audio API によるプロシージャル音源エンジン。
- * 外部音声ファイルを使わずにタイピング音・心拍音・警告音・各種SEを生成する。
+ * - SAFE中: タイピング音
+ * - WARNING/FEINT突入時: タイピング音がピタッと止まり、微かな衣擦れ音が鳴る
+ * - 解析率75%以上: 予兆とは無関係に、うっすらとした緊張心拍音が常時鳴る
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private rustleBuffer: AudioBuffer | null = null;
   private typingTimerId: number | null = null;
   private heartbeatTimerId: number | null = null;
   private isMuted = false;
 
-  /**
-   * ユーザー操作（初回タップ）のタイミングで呼び出して AudioContext を有効化する
-   */
   public unlock(): void {
     if (typeof window === 'undefined') return;
 
@@ -21,7 +21,7 @@ export class SoundEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
-      this.createNoiseBuffer();
+      this.createNoiseBuffers();
     }
 
     if (this.ctx.state === 'suspended') {
@@ -43,8 +43,7 @@ export class SoundEngine {
     const scheduleNext = () => {
       if (this.isMuted || !this.ctx) return;
       this.playTypingClick();
-      // ランダムな打鍵間隔で自然なタイピング音を演出
-      const nextDelay = 85 + Math.random() * 145;
+      const nextDelay = 85 + Math.random() * 140;
       this.typingTimerId = window.setTimeout(scheduleNext, nextDelay);
     };
 
@@ -58,22 +57,25 @@ export class SoundEngine {
     }
   }
 
-  public startHeartbeatLoop(bpm: number): void {
-    this.stopHeartbeatLoop();
+  /**
+   * 予兆とは無関係に、解析率75%以降の緊張演出としてうっすら鳴らす心拍音
+   */
+  public startTensionHeartbeatLoop(bpm: number): void {
+    this.stopTensionHeartbeatLoop();
     if (this.isMuted || !this.ctx) return;
 
-    const intervalMs = Math.max(320, Math.round(60000 / bpm));
+    const intervalMs = Math.max(380, Math.round(60000 / bpm));
 
     const beat = () => {
       if (this.isMuted || !this.ctx) return;
-      this.playHeartbeatPulse();
+      this.playSoftHeartbeatPulse();
       this.heartbeatTimerId = window.setTimeout(beat, intervalMs);
     };
 
     beat();
   }
 
-  public stopHeartbeatLoop(): void {
+  public stopTensionHeartbeatLoop(): void {
     if (this.heartbeatTimerId !== null) {
       window.clearTimeout(this.heartbeatTimerId);
       this.heartbeatTimerId = null;
@@ -82,26 +84,36 @@ export class SoundEngine {
 
   public stopAllLoops(): void {
     this.stopTypingLoop();
-    this.stopHeartbeatLoop();
+    this.stopTensionHeartbeatLoop();
   }
 
-  public playTurnAlert(): void {
-    if (this.isMuted || !this.ctx) return;
+  /**
+   * 予兆（WARNING/FEINT）のリアルな気配：服や椅子の微かな衣擦れ音
+   */
+  public playClothRustle(): void {
+    if (this.isMuted || !this.ctx || !this.rustleBuffer) return;
     const now = this.ctx.currentTime;
 
-    const osc = this.ctx.createOscillator();
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.rustleBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(520, now);
+    filter.frequency.exponentialRampToValueAtTime(840, now + 0.14);
+    filter.frequency.exponentialRampToValueAtTime(420, now + 0.28);
+    filter.Q.setValueAtTime(1.1, now);
+
     const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(220, now + 0.14);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.065, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.29);
 
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-
-    osc.connect(gain);
+    src.connect(filter);
+    filter.connect(gain);
     gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.17);
+    src.start(now);
+    src.stop(now + 0.31);
   }
 
   public playCaughtAlarm(): void {
@@ -109,7 +121,6 @@ export class SoundEngine {
     if (this.isMuted || !this.ctx) return;
     const now = this.ctx.currentTime;
 
-    // 2段の警告ブザー
     [0, 0.18].forEach((offset, idx) => {
       if (!this.ctx) return;
       const osc = this.ctx.createOscillator();
@@ -139,7 +150,7 @@ export class SoundEngine {
     osc.frequency.setValueAtTime(880, now);
     osc.frequency.setValueAtTime(1174, now + 0.045);
 
-    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.setValueAtTime(0.055, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
     osc.connect(gain);
@@ -161,7 +172,7 @@ export class SoundEngine {
       const t = now + i * 0.055;
       osc.frequency.setValueAtTime(freq, t);
 
-      gain.gain.setValueAtTime(0.09, t);
+      gain.gain.setValueAtTime(0.085, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
 
       osc.connect(gain);
@@ -228,11 +239,11 @@ export class SoundEngine {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1700 + Math.random() * 900, now);
+    filter.frequency.setValueAtTime(1650 + Math.random() * 900, now);
     filter.Q.setValueAtTime(2.6, now);
 
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.04 + Math.random() * 0.025, now);
+    gain.gain.setValueAtTime(0.042 + Math.random() * 0.025, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
 
     src.connect(filter);
@@ -242,14 +253,14 @@ export class SoundEngine {
     src.stop(now + 0.03);
   }
 
-  private playHeartbeatPulse(): void {
+  private playSoftHeartbeatPulse(): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
 
-    // 1拍目（ドク）と2拍目（クン）
+    // 控えめな音量でうっすら鳴らす
     [
-      { offset: 0, freq: 72, peak: 0.22, dur: 0.14 },
-      { offset: 0.16, freq: 58, peak: 0.15, dur: 0.13 },
+      { offset: 0, freq: 68, peak: 0.085, dur: 0.14 },
+      { offset: 0.16, freq: 54, peak: 0.055, dur: 0.13 },
     ].forEach(({ offset, freq, peak, dur }) => {
       if (!this.ctx) return;
       const osc = this.ctx.createOscillator();
@@ -268,15 +279,26 @@ export class SoundEngine {
     });
   }
 
-  private createNoiseBuffer(): void {
+  private createNoiseBuffers(): void {
     if (!this.ctx) return;
-    const length = Math.floor(this.ctx.sampleRate * 0.05);
-    const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i += 1) {
-      data[i] = Math.random() * 2 - 1;
+
+    const clickLen = Math.floor(this.ctx.sampleRate * 0.05);
+    const clickBuf = this.ctx.createBuffer(1, clickLen, this.ctx.sampleRate);
+    const clickData = clickBuf.getChannelData(0);
+    for (let i = 0; i < clickLen; i += 1) {
+      clickData[i] = Math.random() * 2 - 1;
     }
-    this.noiseBuffer = buffer;
+    this.noiseBuffer = clickBuf;
+
+    const rustleLen = Math.floor(this.ctx.sampleRate * 0.34);
+    const rustleBuf = this.ctx.createBuffer(1, rustleLen, this.ctx.sampleRate);
+    const rustleData = rustleBuf.getChannelData(0);
+    for (let i = 0; i < rustleLen; i += 1) {
+      // やや丸いノイズで布・椅子の擦れ音に近づける
+      const prev = i > 0 ? rustleData[i - 1] : 0;
+      rustleData[i] = prev * 0.55 + (Math.random() * 2 - 1) * 0.45;
+    }
+    this.rustleBuffer = rustleBuf;
   }
 
   public dispose(): void {

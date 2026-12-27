@@ -6,9 +6,45 @@ export const STAGE_1_CONFIG: StageConfig = {
   title: 'カフェでのショルダーハッキング',
   timeLimitSec: 45,
   targetPassword: 'P@ssw0rd',
-  // 約11.1秒の累計覗き見で100%到達
-  hackSpeedPerSec: 9.0,
-  caughtDelaySec: 0.9,
+  // 視線移動が加わる分、フォーカス一致中の解析速度はやや速めに設定（実効約8.3秒で100%）
+  hackSpeedPerSec: 12.0,
+  caughtDelaySec: 0.95,
+  // 指を離してから自分のスマホへ戻るまでの時間（0.18秒）
+  cameraReturnSec: 0.18,
+  dangerExposurePanThreshold: 0.25,
+  peekActivePanThreshold: 0.72,
+  focusSwitchMinSec: 2.6,
+  focusSwitchMaxSec: 3.8,
+  // 右エリア（覗き込み側 SVG viewBox 430x520 の正規化座標系）
+  focusTargets: [
+    {
+      id: 'PASSWORD_FIELD',
+      label: 'PW欄',
+      x: 0.36,
+      y: 0.42,
+      width: 0.34,
+      height: 0.12,
+      hitPadding: 0.055,
+    },
+    {
+      id: 'TWO_FA_TOAST',
+      label: '認証通知',
+      x: 0.54,
+      y: 0.2,
+      width: 0.27,
+      height: 0.13,
+      hitPadding: 0.055,
+    },
+    {
+      id: 'STICKY_NOTE',
+      label: '付箋メモ',
+      x: 0.74,
+      y: 0.45,
+      width: 0.17,
+      height: 0.17,
+      hitPadding: 0.06,
+    },
+  ],
   phases: [
     {
       id: 'PHASE_1',
@@ -31,7 +67,7 @@ export const STAGE_1_CONFIG: StageConfig = {
       warningDurationSec: 0.8,
       dangerMinSec: 1.0,
       dangerMaxSec: 1.35,
-      feintChance: 0.35,
+      feintChance: 0.38,
       heartbeatBpm: 112,
     },
     {
@@ -43,8 +79,8 @@ export const STAGE_1_CONFIG: StageConfig = {
       warningDurationSec: 0.6,
       dangerMinSec: 0.95,
       dangerMaxSec: 1.25,
-      feintChance: 0.4,
-      heartbeatBpm: 146,
+      feintChance: 0.42,
+      heartbeatBpm: 138,
     },
   ],
   scoring: {

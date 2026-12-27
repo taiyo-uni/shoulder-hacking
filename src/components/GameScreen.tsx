@@ -1,37 +1,28 @@
+import type { FocusTargetSpec, GameSnapshot, GazePoint } from '../core/types';
 import type { BonusPopup } from '../hooks/useGameSession';
-import type { GameSnapshot } from '../core/types';
-import { PeekButton } from './PeekButton';
+import { FirstPersonStage } from './FirstPersonStage';
 import { StatusBar } from './StatusBar';
-import { TargetStage } from './TargetStage';
 import styles from './GameScreen.module.css';
 
 interface GameScreenProps {
   snapshot: GameSnapshot;
+  focusTargets: FocusTargetSpec[];
   isMuted: boolean;
   bonusPopup: BonusPopup | null;
-  onPeekStart: () => void;
-  onPeekEnd: () => void;
+  onInputChange: (isTouching: boolean, targetPan: number, gaze: GazePoint | null) => void;
   onToggleMute: () => void;
 }
 
 export function GameScreen({
   snapshot,
+  focusTargets,
   isMuted,
   bonusPopup,
-  onPeekStart,
-  onPeekEnd,
+  onInputChange,
   onToggleMute,
 }: GameScreenProps) {
-  const pulseDurationSec = Math.max(0.32, 60 / snapshot.heartbeatBpm);
-
   return (
-    <section
-      className={`${styles.screen} ${
-        snapshot.displayTargetState === 'WARNING' && !snapshot.isCaughtFlashing ? styles.warningPulse : ''
-      } ${snapshot.isCaughtFlashing ? styles.caughtFlash : ''}`}
-      style={{ '--heartbeat-duration': `${pulseDurationSec}s` } as React.CSSProperties}
-      aria-label="プレイ画面"
-    >
+    <section className={styles.screen} aria-label="プレイ画面">
       <StatusBar
         remainingTimeSec={snapshot.remainingTimeSec}
         progress={snapshot.progress}
@@ -40,18 +31,11 @@ export function GameScreen({
         onToggleMute={onToggleMute}
       />
 
-      <TargetStage
-        displayTargetState={snapshot.displayTargetState}
-        playerState={snapshot.playerState}
-        isCaughtFlashing={snapshot.isCaughtFlashing}
+      <FirstPersonStage
+        snapshot={snapshot}
+        focusTargets={focusTargets}
         bonusPopup={bonusPopup}
-      />
-
-      <PeekButton
-        isPeeking={snapshot.playerState === 'PEEKING'}
-        disabled={snapshot.isCaughtFlashing}
-        onPeekStart={onPeekStart}
-        onPeekEnd={onPeekEnd}
+        onInputChange={onInputChange}
       />
     </section>
   );
