@@ -1,8 +1,9 @@
 /**
  * Web Audio API によるプロシージャル音源エンジン。
- * - SAFE中: タイピング音
- * - WARNING/FEINT突入時: タイピング音がピタッと止まり、微かな衣擦れ音が鳴る
- * - 解析率75%以上: 予兆とは無関係に、うっすらとした緊張心拍音が常時鳴る
+ * - ATTACK SAFE中: タイピング音
+ * - 予兆 / AIハッカー覗き見時: 微かな衣擦れ音（警告電子音は使わない）
+ * - 解析率75%以上（ATTACK）: 予兆とは無関係にうっすら鳴る緊張心拍音
+ * - DEFEND中: ノードタップ音・空振り音・フェイント音
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -57,9 +58,6 @@ export class SoundEngine {
     }
   }
 
-  /**
-   * 予兆とは無関係に、解析率75%以降の緊張演出としてうっすら鳴らす心拍音
-   */
   public startTensionHeartbeatLoop(bpm: number): void {
     this.stopTensionHeartbeatLoop();
     if (this.isMuted || !this.ctx) return;
@@ -87,10 +85,7 @@ export class SoundEngine {
     this.stopTensionHeartbeatLoop();
   }
 
-  /**
-   * 予兆（WARNING/FEINT）のリアルな気配：服や椅子の微かな衣擦れ音
-   */
-  public playClothRustle(): void {
+  public playClothRustle(volume = 0.065): void {
     if (this.isMuted || !this.ctx || !this.rustleBuffer) return;
     const now = this.ctx.currentTime;
 
@@ -106,7 +101,7 @@ export class SoundEngine {
 
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.065, now + 0.08);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.08);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.29);
 
     src.connect(filter);
@@ -114,6 +109,44 @@ export class SoundEngine {
     gain.connect(this.ctx.destination);
     src.start(now);
     src.stop(now + 0.31);
+  }
+
+  public playNodeTap(): void {
+    if (this.isMuted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.045);
+
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  public playWhiffSound(): void {
+    if (this.isMuted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.24);
+
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.28);
   }
 
   public playCaughtAlarm(): void {
@@ -130,7 +163,7 @@ export class SoundEngine {
       osc.frequency.setValueAtTime(baseFreq, now + offset);
       osc.frequency.linearRampToValueAtTime(baseFreq * 0.72, now + offset + 0.16);
 
-      gain.gain.setValueAtTime(0.14, now + offset);
+      gain.gain.setValueAtTime(0.13, now + offset);
       gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.18);
 
       osc.connect(gain);
@@ -182,7 +215,7 @@ export class SoundEngine {
     });
   }
 
-  public playClearFanfare(): void {
+  public playVictoryFanfare(): void {
     this.stopAllLoops();
     if (this.isMuted || !this.ctx) return;
     const now = this.ctx.currentTime;
@@ -196,7 +229,7 @@ export class SoundEngine {
       const t = now + i * 0.085;
       osc.frequency.setValueAtTime(freq, t);
 
-      gain.gain.setValueAtTime(0.11, t);
+      gain.gain.setValueAtTime(0.1, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
 
       osc.connect(gain);
@@ -206,7 +239,7 @@ export class SoundEngine {
     });
   }
 
-  public playTimeoutSound(): void {
+  public playDefeatSound(): void {
     this.stopAllLoops();
     if (this.isMuted || !this.ctx) return;
     const now = this.ctx.currentTime;
@@ -257,10 +290,9 @@ export class SoundEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
 
-    // 控えめな音量でうっすら鳴らす
     [
-      { offset: 0, freq: 68, peak: 0.085, dur: 0.14 },
-      { offset: 0.16, freq: 54, peak: 0.055, dur: 0.13 },
+      { offset: 0, freq: 68, peak: 0.08, dur: 0.14 },
+      { offset: 0.16, freq: 54, peak: 0.05, dur: 0.13 },
     ].forEach(({ offset, freq, peak, dur }) => {
       if (!this.ctx) return;
       const osc = this.ctx.createOscillator();
@@ -294,7 +326,6 @@ export class SoundEngine {
     const rustleBuf = this.ctx.createBuffer(1, rustleLen, this.ctx.sampleRate);
     const rustleData = rustleBuf.getChannelData(0);
     for (let i = 0; i < rustleLen; i += 1) {
-      // やや丸いノイズで布・椅子の擦れ音に近づける
       const prev = i > 0 ? rustleData[i - 1] : 0;
       rustleData[i] = prev * 0.55 + (Math.random() * 2 - 1) * 0.45;
     }

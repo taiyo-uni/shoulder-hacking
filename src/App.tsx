@@ -8,12 +8,16 @@ import styles from './App.module.css';
 export function App() {
   const {
     snapshot,
-    bestScore,
+    bestScores,
     isNewRecord,
     isMuted,
     bonusPopup,
     startMission,
-    updateInput,
+    returnToTitle,
+    sendAttackInput,
+    tapDefendNode,
+    triggerLookBack,
+    triggerFeint,
     toggleMute,
   } = useGameSession(STAGE_1_CONFIG);
 
@@ -24,20 +28,22 @@ export function App() {
           <TitleScreen
             stageNumber={STAGE_1_CONFIG.stageNumber}
             stageTitle={STAGE_1_CONFIG.title}
-            bestScore={bestScore}
-            onStart={startMission}
+            bestScores={bestScores}
+            onStartMode={startMission}
           />
         )}
 
         {snapshot.screen === 'PLAYING' && (
           <GameScreen
             snapshot={snapshot}
-            camera={STAGE_1_CONFIG.camera}
-            faceFrame={STAGE_1_CONFIG.faceFrame}
             focusTargets={STAGE_1_CONFIG.focusTargets}
+            maxMissCount={STAGE_1_CONFIG.defendMaxMissCount}
             isMuted={isMuted}
             bonusPopup={bonusPopup}
-            onInputChange={updateInput}
+            onAttackInput={sendAttackInput}
+            onTapNode={tapDefendNode}
+            onLookBack={triggerLookBack}
+            onFeint={triggerFeint}
             onToggleMute={toggleMute}
           />
         )}
@@ -46,9 +52,10 @@ export function App() {
           <ResultScreen
             result={snapshot.result}
             countermeasures={STAGE_1_CONFIG.countermeasures}
-            bestScore={bestScore}
+            bestScore={bestScores[snapshot.result.mode]}
             isNewRecord={isNewRecord}
             onRetry={startMission}
+            onBackToTitle={returnToTitle}
           />
         )}
       </div>

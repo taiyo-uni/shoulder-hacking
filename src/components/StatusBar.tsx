@@ -1,9 +1,9 @@
+import type { MatchSnapshot } from '../core/types';
 import styles from './StatusBar.module.css';
 
 interface StatusBarProps {
-  remainingTimeSec: number;
-  progress: number;
-  revealedPassword: string;
+  snapshot: MatchSnapshot;
+  maxMissCount: number;
   isMuted: boolean;
   onToggleMute: () => void;
 }
@@ -16,19 +16,22 @@ function formatTimer(seconds: number): string {
 }
 
 export function StatusBar({
-  remainingTimeSec,
-  progress,
-  revealedPassword,
+  snapshot,
+  maxMissCount,
   isMuted,
   onToggleMute,
 }: StatusBarProps) {
-  const isTimeLow = remainingTimeSec <= 10;
+  const isTimeLow = snapshot.remainingTimeSec <= 10;
+  const isAttack = snapshot.mode === 'ATTACK';
+  const progress = isAttack
+    ? snapshot.attackerState.hackProgress
+    : snapshot.defenderState.workProgress;
   const roundedProgress = Math.floor(progress);
+  const remainingLife = Math.max(0, maxMissCount - snapshot.defenderState.missCount);
 
   return (
     <header className={styles.hudWrapper}>
       <div className={styles.hudPanel}>
-        {/* シアンの細い角括弧フレーム（四隅） */}
         <span className={`${styles.corner} ${styles.topLeft}`} aria-hidden="true" />
         <span className={`${styles.corner} ${styles.topRight}`} aria-hidden="true" />
         <span className={`${styles.corner} ${styles.bottomLeft}`} aria-hidden="true" />
@@ -36,28 +39,52 @@ export function StatusBar({
 
         <div className={styles.topRow}>
           <div className={`${styles.timerBox} ${isTimeLow ? styles.timerDanger : ''}`}>
-            <span className={styles.label}>OPTIC // T-MINUS</span>
+            <span className={styles.label}>
+              {isAttack ? 'ATTACK // TIME' : 'DEFEND // TIME'}
+            </span>
             <span className={styles.timerValue} data-testid="timer-value">
-              {formatTimer(remainingTimeSec)}
+              {formatTimer(snapshot.remainingTimeSec)}
             </span>
           </div>
 
-          <div className={styles.passwordInline} aria-label={`解析中のパスワード ${revealedPassword}`}>
-            <span className={styles.label}>EXTRACTED</span>
-            <div className={styles.passwordChars}>
-              {revealedPassword.split('').map((ch, idx) => {
-                const isRevealed = ch !== '*';
-                return (
+          {isAttack ? (
+            <div
+              className={styles.centerBlock}
+              aria-label={`解析中のパスワード ${snapshot.attackerState.revealedPassword}`}
+            >
+              <span className={styles.label}>PASSWORD</span>
+              <div className={styles.passwordChars}>
+                {snapshot.attackerState.revealedPassword.split('').map((ch, idx) => {
+                  const isRevealed = ch !== '*';
+                  return (
+                    <span
+                      key={idx}
+                      className={`${styles.charCell} ${isRevealed ? styles.charRevealed : ''}`}
+                    >
+                      {ch}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div
+              className={styles.centerBlock}
+              aria-label={`空振り残り回数 ${remainingLife}`}
+            >
+              <span className={styles.label}>ALERT CHANCE</span>
+              <div className={styles.lifeRow}>
+                {Array.from({ length: maxMissCount }).map((_, idx) => (
                   <span
                     key={idx}
-                    className={`${styles.charCell} ${isRevealed ? styles.charRevealed : ''}`}
-                  >
-                    {ch}
-                  </span>
-                );
-              })}
+                    className={`${styles.lifePip} ${
+                      idx < remainingLife ? styles.lifePipActive : styles.lifePipLost
+                    }`}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <button
             type="button"
@@ -66,14 +93,18 @@ export function StatusBar({
             onClick={onToggleMute}
             aria-label={isMuted ? 'サウンドをオンにする' : 'サウンドをミュートにする'}
           >
-            {isMuted ? 'AUDIO: OFF' : 'AUDIO: ON'}
+            {isMuted ? 'OFF' : 'SND'}
           </button>
         </div>
 
         <div className={styles.progressBlock}>
           <div className={styles.progressMeta}>
-            <span className={styles.label}>DECRYPT_STREAM</span>
-            <span className={styles.percentValue}>{roundedProgress}%</span>
+            <span className={styles.label}>
+              {isAttack ? 'DECRYPT_PROGRESS' : 'TASK_PROGRESS'}
+            </span>
+            <span className={`${styles.percentValue} ${isAttack ? styles.accentOrange : ''}`}>
+              {roundedProgress}%
+            </span>
           </div>
           <div
             className={styles.gaugeTrack}
@@ -82,7 +113,10 @@ export function StatusBar({
             aria-valuemin={0}
             aria-valuemax={100}
           >
-            <div className={styles.gaugeFill} style={{ width: `${Math.min(100, progress)}%` }} />
+            <div
+              className={`${styles.gaugeFill} ${isAttack ? styles.gaugeOrange : ''}`}
+              style={{ width: `${Math.min(100, progress)}%` }}
+            />
           </div>
         </div>
       </div>

@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { GameEngine } from '../core/gameEngine';
-import type { GameEvent, GameSnapshot, NormalizedPoint, StageConfig } from '../core/types';
+import { AttackerBot } from '../core/bots/attackerBot';
+import { DefenderBot } from '../core/bots/defenderBot';
+import { MatchEngine } from '../core/matchEngine';
+import type {
+  GameMode,
+  MatchEvent,
+  MatchSnapshot,
+  NormalizedPoint,
+  StageConfig,
+} from '../core/types';
 import { SoundEngine } from '../services/soundEngine';
 import { getBestScore, saveBestScore } from '../services/storage';
 
@@ -11,34 +19,44 @@ export interface BonusPopup {
   variant: 'close-call' | 'feint';
 }
 
-export interface InputUpdatePayload {
+export interface AttackInputPayload {
   isTouching: boolean;
-  targetPan: number;
-  imageGaze: NormalizedPoint | null;
-  screenCursor: NormalizedPoint | null;
+  desiredLeanPan: number;
+  gaze: NormalizedPoint | null;
 }
 
 export interface UseGameSessionReturn {
-  snapshot: GameSnapshot;
-  bestScore: number;
+  snapshot: MatchSnapshot;
+  bestScores: Record<GameMode, number>;
   isNewRecord: boolean;
   isMuted: boolean;
   bonusPopup: BonusPopup | null;
-  startMission: () => void;
-  updateInput: (payload: InputUpdatePayload) => void;
+  startMission: (mode: GameMode) => void;
+  returnToTitle: () => void;
+  sendAttackInput: (payload: AttackInputPayload) => void;
+  tapDefendNode: (nodeId: number) => void;
+  triggerLookBack: () => void;
+  triggerFeint: () => void;
   toggleMute: () => void;
 }
 
 export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
-  const [engine] = useState<GameEngine>(() => new GameEngine(stageConfig));
+  const [engine] = useState<MatchEngine>(() => new MatchEngine(stageConfig));
+  const [defenderBot] = useState<DefenderBot>(() => new DefenderBot(stageConfig));
+  const [attackerBot] = useState<AttackerBot>(() => new AttackerBot());
   const [sound] = useState<SoundEngine>(() => new SoundEngine());
+
   const rafIdRef = useRef<number | null>(null);
   const lastFrameTimeRef = useRef<number | null>(null);
   const popupIdRef = useRef(0);
   const popupTimerRef = useRef<number | null>(null);
+  const titleModeRef = useRef<GameMode>('ATTACK');
 
-  const [snapshot, setSnapshot] = useState<GameSnapshot>(() => engine.getSnapshot());
-  const [bestScore, setBestScore] = useState<number>(() => getBestScore(stageConfig.id));
+  const [snapshot, setSnapshot] = useState<MatchSnapshot>(() => engine.getSnapshot());
+  const [bestScores, setBestScores] = useState<Record<GameMode, number>>(() => ({
+    ATTACK: getBestScore(stageConfig.id, 'ATTACK'),
+    DEFEND: getBestScore(stageConfig.id, 'DEFEND'),
+  }));
   const [isNewRecord, setIsNewRecord] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [bonusPopup, setBonusPopup] = useState<BonusPopup | null>(null);
@@ -56,20 +74,41 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
   }, []);
 
   const handleEvents = useCallback(
-    (events: GameEvent[]) => {
+    (events: MatchEvent[]) => {
+      const snap = engine.getSnapshot();
+
       for (const event of events) {
         switch (event.type) {
-          case 'TARGET_STATE_CHANGED': {
-            if (event.targetState === 'SAFE') {
-              sound.startTypingLoop();
-            } else if (event.targetState === 'WARNING' || event.targetState === 'FEINT') {
-              sound.stopTypingLoop();
-              sound.playClothRustle();
-            } else if (event.targetState === 'DANGER') {
-              sound.stopTypingLoop();
+          case 'DEFENDER_POSTURE_CHANGED': {
+            if (snap.mode === 'ATTACK') {
+              if (event.posture === 'WORKING') {
+                sound.startTypingLoop();
+              } else if (event.posture === 'WARNING' || event.posture === 'FEINT') {
+                sound.stopTypingLoop();
+                sound.playClothRustle(0.07);
+              } else if (event.posture === 'LOOKING_BACK') {
+                sound.stopTypingLoop();
+              }
             }
             break;
           }
+          case 'ATTACKER_EXPOSURE_CHANGED': {
+            if (snap.mode === 'DEFEND' && event.isExposed) {
+              // 隣席のAIハッカーが体を傾けた微かな衣擦れ音
+              sound.playClothRustle(0.075);
+            }
+            break;
+          }
+          case 'NODE_TAPPED':
+            sound.playNodeTap();
+            break;
+          case 'LOOK_BACK_WHIFF':
+            sound.playWhiffSound();
+            break;
+          case 'FEINT_TRIGGERED':
+            sound.playClothRustle(0.08);
+            attackerBot.onDefenderFeint();
+            break;
           case 'TENSION_CHANGED':
             if (event.tensionActive) {
               sound.startTensionHeartbeatLoop(event.heartbeatBpm ?? 138);
@@ -96,34 +135,34 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
           case 'CHAR_REVEALED':
             sound.playCharRevealed();
             break;
-          case 'CAUGHT': {
-            const snap = engine.getSnapshot();
-            if (snap.screen === 'PLAYING' && snap.isCaughtFlashing) {
-              sound.playCaughtAlarm();
-            }
+          case 'CAUGHT':
+            sound.playCaughtAlarm();
             break;
-          }
-          case 'CLEAR': {
-            sound.playClearFanfare();
-            const snap = engine.getSnapshot();
-            if (snap.result) {
-              const total = snap.result.score.totalScore;
-              const updated = saveBestScore(stageConfig.id, total);
-              setIsNewRecord(updated);
-              if (updated) {
-                setBestScore(total);
+          case 'MATCH_ENDED': {
+            sound.stopAllLoops();
+            const finalSnap = engine.getSnapshot();
+            if (finalSnap.result) {
+              if (finalSnap.result.playerWon) {
+                sound.playVictoryFanfare();
+                const mode = finalSnap.result.mode;
+                const total = finalSnap.result.score.totalScore;
+                const updated = saveBestScore(stageConfig.id, mode, total);
+                setIsNewRecord(updated);
+                if (updated) {
+                  setBestScores((prev) => ({ ...prev, [mode]: total }));
+                }
+              } else {
+                sound.playDefeatSound();
+                setIsNewRecord(false);
               }
             }
             break;
           }
-          case 'TIMEOUT':
-            sound.playTimeoutSound();
-            setIsNewRecord(false);
-            break;
         }
       }
     },
     [
+      attackerBot,
       engine,
       showBonusPopup,
       sound,
@@ -141,48 +180,96 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
     lastFrameTimeRef.current = null;
   }, []);
 
-  const runLoop = useCallback(() => {
-    const frame = (timestamp: number) => {
-      if (lastFrameTimeRef.current === null) {
+  const runLoop = useCallback(
+    (activeMode: GameMode) => {
+      const frame = (timestamp: number) => {
+        if (lastFrameTimeRef.current === null) {
+          lastFrameTimeRef.current = timestamp;
+        }
+        const deltaSec = Math.min(0.1, (timestamp - lastFrameTimeRef.current) / 1000);
         lastFrameTimeRef.current = timestamp;
+
+        const preSnap = engine.getSnapshot();
+        const collectedEvents: MatchEvent[] = [];
+
+        if (activeMode === 'ATTACK') {
+          const botCmd = defenderBot.getNextCommand(
+            preSnap.defenderState,
+            preSnap.attackerState.hackProgress
+          );
+          if (botCmd) {
+            collectedEvents.push(...engine.applyDefenderCommand(botCmd));
+          }
+        } else {
+          const botCmd = attackerBot.update(
+            deltaSec,
+            preSnap.attackerState,
+            preSnap.defenderState
+          );
+          collectedEvents.push(...engine.applyAttackerCommand(botCmd));
+        }
+
+        collectedEvents.push(...engine.tick(deltaSec));
+
+        if (collectedEvents.length > 0) {
+          handleEvents(collectedEvents);
+        }
+
+        const nextSnap = engine.getSnapshot();
+        setSnapshot(nextSnap);
+
+        if (nextSnap.screen === 'PLAYING') {
+          rafIdRef.current = window.requestAnimationFrame(frame);
+        } else {
+          stopLoop();
+        }
+      };
+
+      stopLoop();
+      rafIdRef.current = window.requestAnimationFrame(frame);
+    },
+    [attackerBot, defenderBot, engine, handleEvents, stopLoop]
+  );
+
+  const startMission = useCallback(
+    (mode: GameMode) => {
+      sound.unlock();
+      sound.stopAllLoops();
+      setIsNewRecord(false);
+      setBonusPopup(null);
+      titleModeRef.current = mode;
+
+      if (mode === 'DEFEND') {
+        attackerBot.reset();
       }
-      const deltaSec = (timestamp - lastFrameTimeRef.current) / 1000;
-      lastFrameTimeRef.current = timestamp;
 
-      const events = engine.tick(deltaSec);
-      if (events.length > 0) {
-        handleEvents(events);
-      }
+      const initialWorking =
+        mode === 'ATTACK' ? defenderBot.pickInitialWorkingDuration(0) : 999;
+      const events = engine.startMatch(mode, initialWorking);
+      handleEvents(events);
+      setSnapshot(engine.getSnapshot());
+      runLoop(mode);
+    },
+    [attackerBot, defenderBot, engine, handleEvents, runLoop, sound]
+  );
 
-      const nextSnapshot = engine.getSnapshot();
-      setSnapshot(nextSnapshot);
-
-      if (nextSnapshot.screen === 'PLAYING') {
-        rafIdRef.current = window.requestAnimationFrame(frame);
-      } else {
-        stopLoop();
-      }
-    };
-
+  const returnToTitle = useCallback(() => {
     stopLoop();
-    rafIdRef.current = window.requestAnimationFrame(frame);
-  }, [engine, handleEvents, stopLoop]);
-
-  const startMission = useCallback(() => {
-    sound.unlock();
     sound.stopAllLoops();
-    setIsNewRecord(false);
     setBonusPopup(null);
+    setSnapshot((prev) => ({
+      ...prev,
+      screen: 'TITLE',
+      mode: titleModeRef.current,
+      result: null,
+    }));
+  }, [sound, stopLoop]);
 
-    const events = engine.startGame();
-    handleEvents(events);
-    setSnapshot(engine.getSnapshot());
-    runLoop();
-  }, [engine, handleEvents, runLoop, sound]);
-
-  const updateInput = useCallback(
-    (payload: InputUpdatePayload) => {
-      const events = engine.setInputState(payload);
+  const sendAttackInput = useCallback(
+    (payload: AttackInputPayload) => {
+      const snap = engine.getSnapshot();
+      if (snap.mode !== 'ATTACK') return;
+      const events = engine.applyAttackerCommand(payload);
       if (events.length > 0) {
         handleEvents(events);
       }
@@ -190,6 +277,33 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
     },
     [engine, handleEvents]
   );
+
+  const tapDefendNode = useCallback(
+    (nodeId: number) => {
+      const events = engine.applyDefenderCommand({ type: 'TAP_NODE', nodeId });
+      if (events.length > 0) {
+        handleEvents(events);
+      }
+      setSnapshot(engine.getSnapshot());
+    },
+    [engine, handleEvents]
+  );
+
+  const triggerLookBack = useCallback(() => {
+    const events = engine.applyDefenderCommand({ type: 'TRIGGER_LOOK_BACK' });
+    if (events.length > 0) {
+      handleEvents(events);
+    }
+    setSnapshot(engine.getSnapshot());
+  }, [engine, handleEvents]);
+
+  const triggerFeint = useCallback(() => {
+    const events = engine.applyDefenderCommand({ type: 'TRIGGER_FEINT' });
+    if (events.length > 0) {
+      handleEvents(events);
+    }
+    setSnapshot(engine.getSnapshot());
+  }, [engine, handleEvents]);
 
   const toggleMute = useCallback(() => {
     setIsMuted((prev) => {
@@ -199,7 +313,7 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
         sound.unlock();
         const snap = engine.getSnapshot();
         if (snap.screen === 'PLAYING' && !snap.isCaughtFlashing) {
-          if (snap.targetState === 'SAFE') {
+          if (snap.mode === 'ATTACK' && snap.defenderState.posture === 'WORKING') {
             sound.startTypingLoop();
           }
           if (snap.tensionHeartbeatActive) {
@@ -212,13 +326,12 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
   }, [engine, sound]);
 
   useEffect(() => {
-    const handleBlur = () =>
-      updateInput({
-        isTouching: false,
-        targetPan: 0,
-        imageGaze: null,
-        screenCursor: null,
-      });
+    const handleBlur = () => {
+      const snap = engine.getSnapshot();
+      if (snap.mode === 'ATTACK' && snap.screen === 'PLAYING') {
+        sendAttackInput({ isTouching: false, desiredLeanPan: 0, gaze: null });
+      }
+    };
     window.addEventListener('blur', handleBlur);
     document.addEventListener('visibilitychange', handleBlur);
 
@@ -231,16 +344,20 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
       }
       sound.dispose();
     };
-  }, [sound, stopLoop, updateInput]);
+  }, [engine, sendAttackInput, sound, stopLoop]);
 
   return {
     snapshot,
-    bestScore,
+    bestScores,
     isNewRecord,
     isMuted,
     bonusPopup,
     startMission,
-    updateInput,
+    returnToTitle,
+    sendAttackInput,
+    tapDefendNode,
+    triggerLookBack,
+    triggerFeint,
     toggleMute,
   };
 }

@@ -4,8 +4,8 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 11px;
-  padding: calc(18px + env(safe-area-inset-top, 0px)) 16px calc(22px + env(safe-area-inset-bottom, 0px));
+  gap: 10px;
+  padding: calc(18px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
 }
 
@@ -15,42 +15,32 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: blur(5px) saturate(0.75);
-  transform: scale(1.05);
+  filter: blur(6px) brightness(0.5);
+  transform: scale(1.06);
   pointer-events: none;
   z-index: 0;
 }
 
-.backdropShade {
+.shadeWin {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(5, 9, 18, 0.84) 0%,
-    rgba(5, 9, 18, 0.78) 50%,
-    rgba(5, 9, 18, 0.94) 100%
-  );
+  background: linear-gradient(180deg, rgba(11, 17, 32, 0.8) 0%, rgba(11, 17, 32, 0.92) 100%);
   pointer-events: none;
   z-index: 1;
 }
 
-.backdropShadeFail {
+.shadeLose {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(28, 7, 14, 0.84) 0%,
-    rgba(10, 12, 22, 0.82) 50%,
-    rgba(5, 9, 18, 0.95) 100%
-  );
+  background: linear-gradient(180deg, rgba(35, 10, 18, 0.82) 0%, rgba(11, 17, 32, 0.94) 100%);
   pointer-events: none;
   z-index: 1;
 }
 
 .headerBlock,
 .card,
+.statsRow,
 .scoreCard,
-.failStatsCard,
 .memoCard,
 .actions {
   position: relative;
@@ -62,55 +52,53 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .badge {
   font-family: var(--font-mono);
   font-size: 9.5px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   color: var(--text-muted);
 }
 
-.clearHeading {
+.winHeading {
   font-family: var(--font-mono);
-  font-size: 27px;
+  font-size: 24px;
   letter-spacing: 0.08em;
   color: var(--color-cyan);
-  text-shadow: 0 0 18px rgba(34, 211, 238, 0.45);
 }
 
-.failHeading {
+.loseHeading {
   font-family: var(--font-mono);
-  font-size: 27px;
+  font-size: 24px;
   letter-spacing: 0.08em;
   color: var(--color-danger);
-  text-shadow: 0 0 18px rgba(239, 68, 68, 0.45);
-}
-
-.newRecord {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  color: #1f0d00;
-  background: var(--color-orange);
-  padding: 3px 10px;
-  border-radius: 3px;
-  box-shadow: 0 0 14px rgba(249, 115, 22, 0.55);
 }
 
 .reasonText {
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--text-primary);
 }
 
+.newRecord {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #1f0d00;
+  background: var(--color-orange);
+  padding: 2px 10px;
+  border-radius: 3px;
+}
+
 .card,
 .scoreCard,
-.failStatsCard,
+.statsRow,
 .memoCard {
-  background: rgba(15, 23, 42, 0.76);
+  background: rgba(15, 23, 42, 0.78);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(34, 211, 238, 0.24);
@@ -118,18 +106,18 @@
   padding: 11px 13px;
 }
 
-.failTheme .card,
-.failTheme .failStatsCard {
-  border-color: rgba(239, 68, 68, 0.32);
+.loseTheme .card,
+.loseTheme .statsRow {
+  border-color: rgba(239, 68, 68, 0.34);
 }
 
 .cardLabel {
   display: block;
   font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.14em;
+  font-size: 9px;
+  letter-spacing: 0.12em;
   color: var(--text-muted);
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 
 .passwordValue {
@@ -141,21 +129,44 @@
   color: var(--color-cyan);
 }
 
-.failTheme .passwordValue {
-  color: var(--text-primary);
+.statsRow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  text-align: center;
+}
+
+.statBox {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.statVal {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--color-cyan);
+}
+
+.statValOrange {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--color-orange);
 }
 
 .scoreTop {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-bottom: 9px;
+  padding-bottom: 8px;
   border-bottom: 1px solid rgba(34, 211, 238, 0.16);
 }
 
 .totalScore {
   font-family: var(--font-mono);
-  font-size: 31px;
+  font-size: 29px;
   font-weight: 800;
   color: var(--text-primary);
   line-height: 1.1;
@@ -166,8 +177,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 58px;
-  height: 58px;
+  width: 54px;
+  height: 54px;
   border-radius: 4px;
   border: 1.5px solid var(--color-cyan);
   background: rgba(34, 211, 238, 0.12);
@@ -182,13 +193,13 @@
 
 .rankLabel {
   font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.14em;
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
 }
 
 .rankValue {
   font-family: var(--font-mono);
-  font-size: 27px;
+  font-size: 25px;
   font-weight: 900;
   line-height: 1;
 }
@@ -198,9 +209,8 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  margin-top: 9px;
+  margin-top: 8px;
   font-size: 11.5px;
-  color: var(--text-primary);
 }
 
 .breakdown li {
@@ -212,7 +222,7 @@
 .bestRow {
   display: flex;
   justify-content: space-between;
-  margin-top: 9px;
+  margin-top: 8px;
   padding-top: 7px;
   border-top: 1px dashed rgba(34, 211, 238, 0.22);
   font-family: var(--font-mono);
@@ -220,45 +230,17 @@
   color: var(--text-muted);
 }
 
-.failStatsCard {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  text-align: center;
-}
-
-.failStat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.failProgress {
-  font-family: var(--font-mono);
-  font-size: 23px;
-  font-weight: 800;
-  color: var(--color-danger);
-}
-
-.failMeta {
-  font-family: var(--font-mono);
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
 .memoCard {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  font-size: 11.5px;
+  gap: 4px;
+  font-size: 11px;
   line-height: 1.5;
-  color: var(--text-primary);
 }
 
 .memoTitle {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   color: var(--color-cyan);
   letter-spacing: 0.08em;
@@ -266,23 +248,23 @@
 
 .actions {
   display: grid;
-  grid-template-columns: 1fr 1.2fr;
-  gap: 10px;
+  grid-template-columns: 0.85fr 0.85fr 1.2fr;
+  gap: 8px;
   margin-top: auto;
 }
 
-.shareButton,
+.subButton,
 .retryButton {
-  padding: 14px 12px;
+  padding: 13px 8px;
   border-radius: 4px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
 }
 
-.shareButton {
-  border: 1px solid rgba(34, 211, 238, 0.55);
-  background: rgba(15, 23, 42, 0.8);
+.subButton {
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  background: rgba(15, 23, 42, 0.82);
   color: var(--text-primary);
 }
 
@@ -291,12 +273,12 @@
   color: #04131a;
 }
 
-.failTheme .retryButton {
-  background: var(--color-danger);
-  color: #fff;
+.loseTheme .retryButton {
+  background: var(--color-orange);
+  color: #1f0d00;
 }
 
-.shareButton:active,
+.subButton:active,
 .retryButton:active {
-  transform: scale(0.985);
+  transform: scale(0.98);
 }

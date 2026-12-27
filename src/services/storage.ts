@@ -1,8 +1,14 @@
-const BEST_SCORE_KEY_PREFIX = 'shoulder_hacking_best_score_';
+import type { GameMode } from '../core/types';
 
-export function getBestScore(stageId: string): number {
+const BEST_SCORE_KEY_PREFIX = 'shoulder_hacking_best_';
+
+function makeKey(stageId: string, mode: GameMode): string {
+  return `${BEST_SCORE_KEY_PREFIX}${stageId}_${mode}`;
+}
+
+export function getBestScore(stageId: string, mode: GameMode): number {
   try {
-    const raw = window.localStorage.getItem(`${BEST_SCORE_KEY_PREFIX}${stageId}`);
+    const raw = window.localStorage.getItem(makeKey(stageId, mode));
     if (!raw) return 0;
     const parsed = Number.parseInt(raw, 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
@@ -11,16 +17,16 @@ export function getBestScore(stageId: string): number {
   }
 }
 
-export function saveBestScore(stageId: string, score: number): boolean {
-  const currentBest = getBestScore(stageId);
+export function saveBestScore(stageId: string, mode: GameMode, score: number): boolean {
+  const currentBest = getBestScore(stageId, mode);
   if (score <= currentBest) {
     return false;
   }
 
   try {
-    window.localStorage.setItem(`${BEST_SCORE_KEY_PREFIX}${stageId}`, String(score));
+    window.localStorage.setItem(makeKey(stageId, mode), String(score));
   } catch {
-    // プライベートモード等で保存できない場合もゲームは継続する
+    // プライベートモード等で保存できない場合も継続する
   }
   return true;
 }

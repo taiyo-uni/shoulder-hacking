@@ -1,35 +1,95 @@
-import type { ScoreBreakdown, ScoreConfig, ScoreRank } from './types';
+import type {
+  GameMode,
+  MatchEndReason,
+  ScoreBreakdown,
+  ScoreBreakdownItem,
+  ScoreConfig,
+  ScoreRank,
+} from './types';
 
-export function determineRank(totalScore: number, scoring: ScoreConfig): ScoreRank {
-  if (totalScore >= scoring.rankThresholds.S) return 'S';
-  if (totalScore >= scoring.rankThresholds.A) return 'A';
-  if (totalScore >= scoring.rankThresholds.B) return 'B';
+function pickRank(totalScore: number, thresholds: { S: number; A: number; B: number }): ScoreRank {
+  if (totalScore >= thresholds.S) return 'S';
+  if (totalScore >= thresholds.A) return 'A';
+  if (totalScore >= thresholds.B) return 'B';
   return 'C';
 }
 
-export function calculateScoreBreakdown(params: {
-  cleared: boolean;
+export function calculateMatchScore(params: {
+  mode: GameMode;
+  playerWon: boolean;
+  endReason: MatchEndReason;
   remainingTimeSec: number;
   closeCallCount: number;
   feintSeeThroughCount: number;
+  missCount: number;
   scoring: ScoreConfig;
 }): ScoreBreakdown {
-  const { cleared, remainingTimeSec, closeCallCount, feintSeeThroughCount, scoring } = params;
-
-  const basePoints = cleared ? scoring.clearBasePoints : 0;
-  const timeBonus = cleared ? Math.floor(Math.max(0, remainingTimeSec)) * scoring.timeBonusPerSecond : 0;
-  const closeCallPoints = closeCallCount * scoring.closeCallBonus;
-  const feintSeeThroughPoints = feintSeeThroughCount * scoring.feintSeeThroughBonus;
-  const totalScore = basePoints + timeBonus + closeCallPoints + feintSeeThroughPoints;
-
-  return {
-    basePoints,
-    timeBonus,
+  const {
+    mode,
+    playerWon,
+    endReason,
+    remainingTimeSec,
     closeCallCount,
-    closeCallPoints,
     feintSeeThroughCount,
-    feintSeeThroughPoints,
+    missCount,
+    scoring,
+  } = params;
+
+  const items: ScoreBreakdownItem[] = [];
+  const wholeSec = Math.floor(Math.max(0, remainingTimeSec));
+
+  if (mode === 'ATTACK') {
+    if (playerWon) {
+      items.push({ label: 'クリア基本点', points: scoring.clearBasePoints });
+      items.push({
+        label: `タイムボーナス（残り ${wholeSec}秒）`,
+        points: wholeSec * scoring.timeBonusPerSecond,
+      });
+    }
+    if (closeCallCount > 0 || playerWon) {
+      items.push({
+        label: `ギリギリ回避 ×${closeCallCount}`,
+        points: closeCallCount * scoring.closeCallBonus,
+      });
+    }
+    if (feintSeeThroughCount > 0 || playerWon) {
+      items.push({
+        label: `フェイント見破り ×${feintSeeThroughCount}`,
+        points: feintSeeThroughCount * scoring.feintSeeThroughBonus,
+      });
+    }
+
+    const totalScore = items.reduce((sum, item) => sum + item.points, 0);
+    return {
+      items,
+      totalScore,
+      rank: pickRank(totalScore, scoring.attackRankThresholds),
+    };
+  }
+
+  // DEFEND mode
+  if (playerWon) {
+    items.push({ label: '防衛基本点', points: scoring.clearBasePoints });
+    items.push({
+      label: `タイムボーナス（残り ${wholeSec}秒）`,
+      points: wholeSec * scoring.timeBonusPerSecond,
+    });
+    if (endReason === 'CAUGHT_PEEKING') {
+      items.push({ label: '現行犯キャッチボーナス', points: scoring.catchBonus });
+    } else if (endReason === 'WORK_COMPLETE') {
+      items.push({ label: '作業完遂ボーナス', points: scoring.workClearBonus });
+    }
+    if (missCount === 0) {
+      items.push({ label: '空振りなしボーナス', points: scoring.noMissBonus });
+    }
+  } else {
+    items.push({ label: `空振り回数（${missCount}回）`, points: 0 });
+  }
+
+  const totalScore = items.reduce((sum, item) => sum + item.points, 0);
+  return {
+    items,
     totalScore,
-    rank: determineRank(totalScore, scoring),
+    rank: pickRank(totalScore, scoring.defendRankThresholds),
   };
 }

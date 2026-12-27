@@ -1,19 +1,17 @@
 :root {
-  --bg-void: #050912;
-  --bg-hud: rgba(15, 23, 42, 0.72);
-  --bg-hud-strong: rgba(15, 23, 42, 0.86);
-  --bg-surface: rgba(30, 41, 59, 0.62);
+  --bg-void: #0b1120;
+  --bg-slate-mid: #131c31;
+  --bg-slate-high: #1e293b;
+  --bg-hud: rgba(15, 23, 42, 0.78);
 
   --color-cyan: #22d3ee;
   --color-cyan-dim: rgba(34, 211, 238, 0.16);
-  --border-cyan-subtle: rgba(34, 211, 238, 0.26);
-  --border-cyan-strong: rgba(34, 211, 238, 0.72);
+  --border-cyan-subtle: rgba(34, 211, 238, 0.25);
 
   --color-orange: #f97316;
   --color-orange-dim: rgba(249, 115, 22, 0.2);
 
   --color-danger: #ef4444;
-  --color-danger-dim: rgba(239, 68, 68, 0.24);
 
   --text-primary: #f1f5f9;
   --text-muted: #94a3b8;

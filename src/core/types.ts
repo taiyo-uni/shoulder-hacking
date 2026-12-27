@@ -1,50 +1,37 @@
 export type ScreenState = 'TITLE' | 'PLAYING' | 'RESULT';
 
-/**
- * ターゲット（隣の席の会社員）の内部状態
- */
-export type TargetState = 'SAFE' | 'WARNING' | 'FEINT' | 'DANGER';
-
-export type PlayerState = 'IDLE' | 'PEEKING';
-
-export type FailReason = 'CAUGHT' | 'TIMEOUT';
-
-export type ScoreRank = 'S' | 'A' | 'B' | 'C';
+export type GameMode = 'ATTACK' | 'DEFEND';
 
 export type DifficultyTierId = 'PHASE_1' | 'PHASE_2' | 'PHASE_3';
 
-export type FocusTargetId = 'PASSWORD_FIELD' | 'AUTH_HEADER' | 'SESSION_PANEL';
+export type ScoreRank = 'S' | 'A' | 'B' | 'C';
+
+export type FocusTargetId = 'PASSWORD_FIELD' | 'TWO_FA_TOAST' | 'STICKY_NOTE';
+
+export type DefenderPosture = 'WORKING' | 'WARNING' | 'FEINT' | 'LOOKING_BACK' | 'STUNNED';
+
+export type MatchEndReason =
+  | 'HACK_COMPLETE'      // 攻撃側が解析100%達成
+  | 'CAUGHT_PEEKING'     // 防衛側が覗き見中の攻撃側を現行犯キャッチ
+  | 'WORK_COMPLETE'      // 防衛側が作業進捗100%達成
+  | 'MISS_LIMIT'         // 防衛側が空振り3回
+  | 'TIMEOUT';           // 制限時間切れ
+
+export interface NormalizedPoint {
+  x: number;
+  y: number;
+}
 
 export interface FocusTargetSpec {
   id: FocusTargetId;
   label: string;
-  /** 9:16 シーン画像内の正規化座標 (0..1) */
+  /** 右エリア（SVG viewBox 430x520）内の正規化座標 (0..1) */
   x: number;
   y: number;
   width: number;
   height: number;
-  /** 視線フォーカス円との当たり判定マージン（9:16 画像正規化単位） */
   hitPaddingX: number;
   hitPaddingY: number;
-}
-
-export interface CameraZoomConfig {
-  /** 覗き込み最大時のズーム倍率 */
-  maxScale: number;
-  /** 覗き込み最大時のXシフト比率（負値で右側・PC方向へ寄る） */
-  panX: number;
-  /** 覗き込み最大時のYシフト比率 */
-  panY: number;
-  /** 覗き込み最大時の傾き角度（deg） */
-  tiltDeg: number;
-}
-
-export interface FaceFrameSpec {
-  code: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
 }
 
 export interface DifficultyPhaseConfig {
@@ -54,8 +41,8 @@ export interface DifficultyPhaseConfig {
   safeMinSec: number;
   safeMaxSec: number;
   warningDurationSec: number;
-  dangerMinSec: number;
-  dangerMaxSec: number;
+  lookBackMinSec: number;
+  lookBackMaxSec: number;
   feintChance: number;
   heartbeatBpm: number;
 }
@@ -66,7 +53,15 @@ export interface ScoreConfig {
   closeCallBonus: number;
   feintSeeThroughBonus: number;
   closeCallWindowSec: number;
-  rankThresholds: {
+  catchBonus: number;
+  workClearBonus: number;
+  noMissBonus: number;
+  attackRankThresholds: {
+    S: number;
+    A: number;
+    B: number;
+  };
+  defendRankThresholds: {
     S: number;
     A: number;
     B: number;
@@ -79,102 +74,151 @@ export interface StageConfig {
   title: string;
   timeLimitSec: number;
   targetPassword: string;
-  /** 視線フォーカス一致時の1秒あたり解析進捗（%） */
-  hackSpeedPerSec: number;
-  /** 発覚後、結果画面に遷移するまでの演出時間（秒） */
-  caughtDelaySec: number;
-  /** 指を離してからカメラが SAFE(0.0) に戻りきる時間（秒） */
+  /** ATTACKモード（人間操作）のフォーカス一致時解析速度（%/秒） */
+  attackHackSpeedPerSec: number;
+  /** DEFENDモード（AIハッカー）の覗き込み時解析速度（%/秒） */
+  botHackSpeedPerSec: number;
+  /** DEFENDモードのノード1タップあたりの作業進捗（%） */
+  defendWorkPerNode: number;
+  /** DEFENDモードの空振り硬直時間（秒） */
+  defendStunDurationSec: number;
+  /** DEFENDモードの最大空振り許容回数 */
+  defendMaxMissCount: number;
+  /** DEFENDモードのフェイント再使用クールタイム（秒） */
+  defendFeintCooldownSec: number;
+  /** DEFENDモードの振り返りカメラ確認演出時間（秒） */
+  defendLookBackDurationSec: number;
+  /** 覗き込みが発覚対象になる leanPan 閾値 */
+  exposureLeanThreshold: number;
+  /** ATTACKモードでフォーカス解析が可能になる leanPan 閾値 */
+  peekActiveLeanThreshold: number;
+  /** 指を離してからカメラが SAFE(0.0) に戻る時間（秒） */
   cameraReturnSec: number;
-  /** この値を超えて覗き込みが残っている状態で DANGER になると目が合う */
-  dangerExposurePanThreshold: number;
-  /** この値以上で覗き込み成立（フォーカス解析が可能） */
-  peekActivePanThreshold: number;
+  /** 現行犯キャッチ後の演出待ち時間（秒） */
+  caughtDelaySec: number;
   /** フォーカス対象切り替え間隔（秒） */
   focusSwitchMinSec: number;
   focusSwitchMaxSec: number;
-  camera: CameraZoomConfig;
-  faceFrame: FaceFrameSpec;
   focusTargets: FocusTargetSpec[];
   phases: DifficultyPhaseConfig[];
   scoring: ScoreConfig;
   countermeasures: [string, string];
 }
 
+/**
+ * 攻撃側（覗き見側）の共通状態（人間・AI同一）
+ */
+export interface AttackerState {
+  leanPan: number; // 0.0 (SAFE / スマホ閲覧) 〜 1.0 (PEEK / 覗き込み)
+  isExposed: boolean;
+  isTouching: boolean;
+  gaze: NormalizedPoint | null;
+  activeFocusTargetId: FocusTargetId;
+  isFocusingTarget: boolean;
+  hackProgress: number;
+  revealedCount: number;
+  revealedPassword: string;
+}
+
+/**
+ * 防衛側（気づく側）の共通状態（人間・AI同一）
+ */
+export interface DefenderState {
+  posture: DefenderPosture;
+  /** 0.0〜1.0: 現在の姿勢遷移の連続進行度（60fps SVGアニメーション用） */
+  postureProgress: number;
+  stateElapsedSec: number;
+  stateDurationSec: number;
+  workProgress: number;
+  activeNodeId: number; // 0..3
+  missCount: number;
+  feintCooldownSec: number;
+  /** 防衛側が左へ振り返るカメラパン（0.0 = PC作業 / 1.0 = 隣席確認） */
+  lookBackCameraPan: number;
+  typingCharIndex: number;
+}
+
+/**
+ * 攻撃側からの統一入力コマンド（人間ドラッグ or AttackerBot）
+ */
+export interface AttackerCommand {
+  isTouching: boolean;
+  desiredLeanPan: number;
+  gaze: NormalizedPoint | null;
+  /** ボット専用: true のとき視線追従判定を内部で直接ONにする */
+  autoLockFocus?: boolean;
+}
+
+/**
+ * 防衛側からの統一入力コマンド（人間ボタン/タップ or DefenderBot）
+ */
+export type DefenderCommand =
+  | { type: 'SET_POSTURE'; posture: DefenderPosture; durationSec: number }
+  | { type: 'TAP_NODE'; nodeId: number }
+  | { type: 'TRIGGER_LOOK_BACK' }
+  | { type: 'TRIGGER_FEINT' };
+
+export interface ScoreBreakdownItem {
+  label: string;
+  points: number;
+}
+
 export interface ScoreBreakdown {
-  basePoints: number;
-  timeBonus: number;
-  closeCallCount: number;
-  closeCallPoints: number;
-  feintSeeThroughCount: number;
-  feintSeeThroughPoints: number;
+  items: ScoreBreakdownItem[];
   totalScore: number;
   rank: ScoreRank;
 }
 
-export interface GameResult {
-  cleared: boolean;
-  failReason: FailReason | null;
-  progress: number;
+export interface MatchResult {
+  mode: GameMode;
+  playerWon: boolean;
+  endReason: MatchEndReason;
   remainingTimeSec: number;
+  attackerProgress: number;
+  defenderWorkProgress: number;
   revealedPassword: string;
+  closeCallCount: number;
+  feintSeeThroughCount: number;
+  missCount: number;
   score: ScoreBreakdown;
 }
 
-export type GameEventType =
-  | 'TARGET_STATE_CHANGED'
+export type MatchEventType =
+  | 'DEFENDER_POSTURE_CHANGED'
+  | 'ATTACKER_EXPOSURE_CHANGED'
+  | 'NODE_TAPPED'
+  | 'LOOK_BACK_WHIFF'
+  | 'FEINT_TRIGGERED'
   | 'CLOSE_CALL'
   | 'FEINT_SEE_THROUGH'
   | 'CHAR_REVEALED'
-  | 'FOCUS_SWITCHED'
   | 'TENSION_CHANGED'
   | 'CAUGHT'
-  | 'CLEAR'
-  | 'TIMEOUT';
+  | 'MATCH_ENDED';
 
-export interface GameEvent {
-  type: GameEventType;
-  targetState?: TargetState;
-  previousState?: TargetState;
+export interface MatchEvent {
+  type: MatchEventType;
+  posture?: DefenderPosture;
+  previousPosture?: DefenderPosture;
+  isExposed?: boolean;
   bonusPoints?: number;
   revealedChar?: string;
-  revealedCount?: number;
-  focusTargetId?: FocusTargetId;
   tensionActive?: boolean;
   heartbeatBpm?: number;
 }
 
-export interface NormalizedPoint {
-  x: number;
-  y: number;
-}
-
-export interface GameSnapshot {
+export interface MatchSnapshot {
   screen: ScreenState;
-  targetState: TargetState;
-  playerState: PlayerState;
+  mode: GameMode;
   phaseId: DifficultyTierId;
   heartbeatBpm: number;
-  /** 後半（75%以上）で常時うっすら鳴る緊張心拍音のON/OFF（予兆とは無関係） */
   tensionHeartbeatActive: boolean;
   timeLimitSec: number;
   remainingTimeSec: number;
-  progress: number;
-  revealedPassword: string;
-  revealedCount: number;
-  /** 0.0 (全体表示 / SAFE) 〜 1.0 (隣席PCへズーム覗き込み / PEEK) */
-  cameraPan: number;
-  isTouching: boolean;
-  /** 9:16 画像空間の正規化視線座標（当たり判定用） */
-  imageGaze: NormalizedPoint | null;
-  /** ビューポート空間の正規化ポインタ座標（シアンフォーカス円描画用） */
-  screenCursor: NormalizedPoint | null;
-  activeFocusTargetId: FocusTargetId;
-  isFocusingTarget: boolean;
-  stateElapsedSec: number;
-  stateDurationSec: number;
+  attackerState: AttackerState;
+  defenderState: DefenderState;
   isCaughtFlashing: boolean;
   closeCallCount: number;
   feintSeeThroughCount: number;
-  liveBonusScore: number;
-  result: GameResult | null;
+  result: MatchResult | null;
 }
