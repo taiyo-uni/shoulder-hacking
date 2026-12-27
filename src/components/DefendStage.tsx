@@ -1,10 +1,13 @@
+import { useRef, type PointerEvent } from 'react';
 import type { MatchSnapshot } from '../core/types';
+import type { BonusPopup } from '../hooks/useGameSession';
 import styles from './DefendStage.module.css';
 
 interface DefendStageProps {
   snapshot: MatchSnapshot;
+  bonusPopup: BonusPopup | null;
+  onLookBackPan: (pan: number, isDragging: boolean) => void;
   onTapNode: (nodeId: number) => void;
-  onLookBack: () => void;
   onFeint: () => void;
 }
 
@@ -12,177 +15,299 @@ const NODE_LABELS = ['AUTH', 'KEY', 'SYNC', 'LOCK'];
 
 export function DefendStage({
   snapshot,
+  bonusPopup,
+  onLookBackPan,
   onTapNode,
-  onLookBack,
   onFeint,
 }: DefendStageProps) {
-  const { attackerState, defenderState, isCaughtFlashing } = snapshot;
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const startXRef = useRef<number>(0);
+  const isDraggingLeftRef = useRef<boolean>(false);
 
-  const pan = defenderState.lookBackCameraPan;
-  const lean = attackerState.leanPan; // 0 = スマホ, 1 = こちらへ傾いて覗き込み中
+  const { attackerState, defenderState, isCaughtFlashing } = snapshot;
   const isWorking = defenderState.posture === 'WORKING';
   const isStunned = defenderState.posture === 'STUNNED';
   const isFeinting = defenderState.posture === 'FEINT';
   const feintReady = defenderState.feintCooldownSec <= 0 && isWorking;
 
-  // カメラが左（隣席ハッカー側）へパンする演出
-  const cameraShiftX = 36 * pan;
-  const cameraTiltDeg = -2.2 * pan;
+  const pan = defenderState.lookBackCameraPan; // 0 = 右(自分PC) / 1 = 左(隣席ハッカー)
+  // width: 200% の左半分=隣席(translateX=0%)、右半分=自分PC(translateX=-50%)
+  const translateXPercent = -50 * (1 - pan);
+  const tiltDeg = -1.8 * pan;
+
+  const presence = attackerState.presenceIntensity;
+  const botMotion = attackerState.botMotion;
+  const botLean = botMotion === 'PEEKING' ? 1 : botMotion === 'DUMMY' ? 0.28 : 0;
+
+  const showIntroHint = snapshot.elapsedPlaySec < 3.0 && pan < 0.08 && !isCaughtFlashing;
+
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (!isWorking || isCaughtFlashing || !viewportRef.current) return;
+    pointerIdRef.current = e.pointerId;
+    startXRef.current = e.clientX;
+    isDraggingLeftRef.current = false;
+  };
+
+  const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== e.pointerId || !viewportRef.current) return;
+    if (!isWorking || isCaughtFlashing) return;
+
+    const dx = startXRef.current - e.clientX; // 左方向ドラッグで正の値
+    if (dx > 12 && !isDraggingLeftRef.current) {
+      isDraggingLeftRef.current = true;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+
+    if (isDraggingLeftRef.current) {
+      e.preventDefault();
+      const rect = viewportRef.current.getBoundingClientRect();
+      const fullDragPx = Math.max(120, rect.width * 0.56);
+      const rawPan = Math.min(1, Math.max(0, dx / fullDragPx));
+      onLookBackPan(rawPan, true);
+    }
+  };
+
+  const handlePointerEnd = (e: PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== null && pointerIdRef.current !== e.pointerId) return;
+    const wasDragging = isDraggingLeftRef.current;
+    pointerIdRef.current = null;
+    isDraggingLeftRef.current = false;
+    if (wasDragging) {
+      onLookBackPan(0, false);
+    }
+  };
+
+  const handleNodeClick = (nodeId: number) => {
+    if (isDraggingLeftRef.current || !isWorking || isCaughtFlashing) return;
+    onTapNode(nodeId);
+  };
 
   return (
     <div className={styles.wrapper}>
       <main
-        className={`${styles.stage} ${isCaughtFlashing ? styles.catchFlash : ''}`}
-        aria-label="DEFENDモード：作業を進めつつ左端の気配に注意"
+        ref={viewportRef}
+        className={`${styles.viewport} ${isFeinting ? styles.feintShake : ''} ${
+          isCaughtFlashing ? styles.catchFlash : ''
+        }`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onContextMenu={(e) => e.preventDefault()}
+        aria-label="DEFENDモード：光るノードをタップして作業。左へドラッグすると隣の席を振り返る"
       >
         <div
-          className={styles.world}
+          className={styles.panoramicWorld}
           style={{
-            transform: `translate3d(${cameraShiftX}%, 0, 0) rotate(${cameraTiltDeg}deg)`,
+            transform: `translate3d(${translateXPercent}%, 0, 0) rotate(${tiltDeg}deg)`,
           }}
         >
-          {/* 背景 SVG（カフェの夜・暖色ランプ・左端のAIハッカーシルエット・中央PCの光彩） */}
-          <svg
-            className={styles.bgSvg}
-            viewBox="0 0 430 460"
-            preserveAspectRatio="xMidYMid slice"
-          >
-            <defs>
-              <linearGradient id="defBg" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#0b1120" />
-                <stop offset="58%" stopColor="#131c31" />
-                <stop offset="100%" stopColor="#0f172a" />
-              </linearGradient>
-              <radialGradient id="defLamp" cx="24%" cy="18%" r="48%">
-                <stop offset="0%" stopColor="rgba(249, 115, 22, 0.16)" />
-                <stop offset="100%" stopColor="rgba(11, 17, 32, 0)" />
-              </radialGradient>
-              <radialGradient id="defPcGlow" cx="62%" cy="54%" r="46%">
-                <stop offset="0%" stopColor="rgba(56, 189, 248, 0.24)" />
-                <stop offset="65%" stopColor="rgba(34, 211, 238, 0.06)" />
-                <stop offset="100%" stopColor="rgba(11, 17, 32, 0)" />
-              </radialGradient>
-            </defs>
-
-            <rect width="430" height="460" fill="url(#defBg)" />
-            <rect width="430" height="460" fill="url(#defLamp)" />
-            <rect width="430" height="460" fill="url(#defPcGlow)" />
-
-            {/* デスク */}
-            <rect x="0" y="348" width="430" height="112" fill="#172033" />
-            <line x1="0" y1="348" x2="430" y2="348" stroke="rgba(34,211,238,0.18)" strokeWidth="1.5" />
-
-            {/* 左端：隣の席のAIハッカー（周辺視野）
-                PEEKING中はわずかにこちらへ傾く（警告アイコン・色変化なし） */}
-            <g
-              style={{
-                transform: `translate(${lean * 22}px, ${-lean * 4}px) rotate(${lean * 11}deg)`,
-                transformOrigin: '40px 350px',
-              }}
+          {/* ============ 左エリア: 隣の席のAIハッカー（通常時は画面外） ============ */}
+          <div className={styles.leftZone}>
+            <svg
+              className={styles.sceneSvg}
+              viewBox="0 0 430 520"
+              preserveAspectRatio="xMidYMid slice"
             >
-              {/* 胴体・肩 */}
-              <path
-                d="M-36 390 C-30 278, 8 228, 48 228 C82 228, 98 282, 102 390 Z"
-                fill="#0f172a"
-                stroke={isCaughtFlashing ? '#22d3ee' : 'rgba(148,163,184,0.24)'}
-                strokeWidth="2"
-              />
-              {/* 頭部 */}
-              <circle
-                cx="46"
-                cy="182"
-                r="38"
-                fill="#0f172a"
-                stroke={isCaughtFlashing ? '#22d3ee' : 'rgba(148,163,184,0.26)'}
-                strokeWidth="2"
-              />
-              <path
-                d="M10 182 C10 144, 80 138, 84 176 C68 158, 28 158, 10 182 Z"
-                fill="#1e293b"
-              />
-              {/* 目線（覗き込み時だけ横からこちらを見る） */}
-              <circle
-                cx={58 + lean * 12}
-                cy={186 - lean * 4}
-                r="2.8"
-                fill={isCaughtFlashing ? '#22d3ee' : '#94a3b8'}
-              />
-              {/* 手元のスマホ（安全時は下向き） */}
+              <defs>
+                <linearGradient id="defBgLeft" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#0b1120" />
+                  <stop offset="60%" stopColor="#131c31" />
+                  <stop offset="100%" stopColor="#0f172a" />
+                </linearGradient>
+                <radialGradient id="defLampWarm" cx="35%" cy="18%" r="50%">
+                  <stop offset="0%" stopColor="rgba(249, 115, 22, 0.18)" />
+                  <stop offset="100%" stopColor="rgba(11, 17, 32, 0)" />
+                </radialGradient>
+              </defs>
+
+              <rect width="430" height="520" fill="url(#defBgLeft)" />
+              <rect width="430" height="520" fill="url(#defLampWarm)" />
+
+              {/* カフェテーブル */}
+              <rect x="0" y="344" width="430" height="176" fill="#172033" />
+              <line x1="0" y1="344" x2="430" y2="344" stroke="rgba(148,163,184,0.2)" strokeWidth="2" />
+
+              {/* コーヒーカップ */}
+              <g transform="translate(278, 304)">
+                <rect x="0" y="10" width="38" height="32" rx="6" fill="#1e293b" stroke="rgba(148,163,184,0.34)" strokeWidth="2" />
+                <path d="M38 16c10 0 10 16 0 16" fill="none" stroke="rgba(148,163,184,0.34)" strokeWidth="4" />
+                <ellipse cx="19" cy="12" rx="17" ry="4" fill="#451a03" />
+              </g>
+
+              {/* AIハッカー本体 */}
               <g
                 style={{
-                  transform: `translate(${-lean * 6}px, ${lean * 8}px)`,
+                  transform: `translate(${botLean * 54}px, ${-botLean * 6}px) rotate(${botLean * 14}deg)`,
+                  transformOrigin: '175px 380px',
+                  transition: 'transform 0.22s ease-out',
                 }}
               >
-                <rect x="64" y="294" width="22" height="36" rx="4" fill="#1e293b" stroke="rgba(56,189,248,0.3)" strokeWidth="1.5" />
-                <rect x="68" y="300" width="14" height="24" rx="2" fill="rgba(56,189,248,0.22)" />
+                {/* 胴体・肩 */}
+                <path
+                  d="M96 420 C102 278, 134 218, 192 218 C244 218, 268 278, 276 420 Z"
+                  fill="#0f172a"
+                  stroke={
+                    isCaughtFlashing && botMotion === 'PEEKING'
+                      ? '#22d3ee'
+                      : 'rgba(148,163,184,0.28)'
+                  }
+                  strokeWidth="2.5"
+                />
+                {/* 頭部 */}
+                <circle
+                  cx="192"
+                  cy="168"
+                  r="50"
+                  fill="#0f172a"
+                  stroke={
+                    isCaughtFlashing && botMotion === 'PEEKING'
+                      ? '#22d3ee'
+                      : 'rgba(148,163,184,0.3)'
+                  }
+                  strokeWidth="2.5"
+                />
+                <path
+                  d="M144 168 C144 122, 236 116, 242 162 C222 140, 170 140, 144 168 Z"
+                  fill="#1e293b"
+                />
+                {/* 視線 */}
+                {botMotion === 'PEEKING' ? (
+                  <>
+                    <circle cx="222" cy="166" r="4.2" fill="#f97316" />
+                    <circle cx="222" cy="166" r="9" fill="none" stroke="#f97316" strokeWidth="1.5" opacity="0.6" />
+                  </>
+                ) : (
+                  <path
+                    d="M206 176 L220 182"
+                    stroke="#94a3b8"
+                    strokeWidth="2.8"
+                    strokeLinecap="round"
+                  />
+                )}
+                {/* スマホ（SAFE/ダミー時は手元で見ている） */}
+                <g
+                  style={{
+                    transform:
+                      botMotion === 'DUMMY'
+                        ? 'translate(42px, -18px) rotate(12deg)'
+                        : 'translate(0, 0)',
+                    transition: 'transform 0.2s ease',
+                  }}
+                >
+                  <rect x="218" y="264" width="32" height="54" rx="5" fill="#1e293b" stroke="rgba(56,189,248,0.45)" strokeWidth="2" />
+                  <rect x="224" y="272" width="20" height="36" rx="2" fill="rgba(56,189,248,0.22)" />
+                </g>
               </g>
-            </g>
-          </svg>
+            </svg>
 
-          {/* 中央〜右：自分のPC作業エリア（光る4つのセキュリティノード） */}
-          <div className={`${styles.pcArea} ${isFeinting ? styles.pcFeintShift : ''}`}>
-            <div className={styles.pcFrame}>
-              <div className={styles.pcHeader}>
-                <span>LOCAL_TERMINAL // SEC_OPS</span>
-                <span className={styles.pcSub}>
-                  {isStunned
-                    ? `STUN ${defenderState.stateDurationSec - defenderState.stateElapsedSec > 0 ? (defenderState.stateDurationSec - defenderState.stateElapsedSec).toFixed(1) : '0.0'}s`
-                    : isFeinting
-                      ? 'FEINT_MOTION'
-                      : 'ACTIVE'}
+            {/* 空振り時の硬直表示 */}
+            {isStunned && !isCaughtFlashing && (
+              <div className={styles.stunOverlay}>
+                <span className={styles.stunCode}>NO THREAT DETECTED</span>
+                <span className={styles.stunTimer}>
+                  空振り硬直 {(Math.max(0, defenderState.stateDurationSec - defenderState.stateElapsedSec)).toFixed(1)}s
                 </span>
               </div>
+            )}
+          </div>
 
-              <div className={styles.nodeGrid}>
-                {NODE_LABELS.map((label, idx) => {
-                  const isActive = idx === defenderState.activeNodeId && isWorking;
-                  return (
-                    <button
-                      key={label}
-                      type="button"
-                      id={`btn-defend-node-${idx}`}
-                      disabled={!isWorking}
-                      className={`${styles.nodeButton} ${isActive ? styles.nodeActive : ''}`}
-                      onClick={() => onTapNode(idx)}
-                      aria-label={`セキュリティノード ${label}`}
-                    >
-                      <span className={styles.nodeDiamond} aria-hidden="true" />
-                      <span className={styles.nodeLabel}>{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+          {/* ============ 右エリア: 自分のPC作業画面（初期視界） ============ */}
+          <div className={styles.rightZone}>
+            <div className={styles.rightBg} />
 
-              <div className={styles.pcHint}>
-                {isStunned
-                  ? '空振り硬直中…'
-                  : '光るノードをタップして作業を進めつつ、左端の気配を見張れ'}
+            {/* 左端のごく薄い影の揺れ（本物=長く居座る / ダミー=0.4-0.6秒ですぐ消える） */}
+            <div
+              className={styles.edgeShadow}
+              style={{
+                opacity: presence * 0.75,
+                transform: `translateX(${(presence - 1) * 28}px) scaleY(${0.92 + presence * 0.1})`,
+              }}
+              aria-hidden="true"
+            />
+
+            {/* 自分のPC作業端末 */}
+            <div
+              className={`${styles.pcArea} ${
+                defenderState.underPressure ? styles.pcUnderPressure : ''
+              }`}
+            >
+              <div className={styles.pcFrame}>
+                {/* PC画面内の暗い面へのぼんやりした映り込み */}
+                <div
+                  className={styles.screenReflection}
+                  style={{
+                    opacity: presence * 0.55,
+                    transform: `translateX(${presence * 14}px)`,
+                  }}
+                  aria-hidden="true"
+                />
+
+                <div className={styles.pcHeader}>
+                  <span>LOCAL_TERMINAL // SEC_OPS</span>
+                  <span className={styles.pcSub}>
+                    {isFeinting ? 'FEINT...' : defenderState.underPressure ? 'LOW_EFF' : 'ACTIVE'}
+                  </span>
+                </div>
+
+                <div className={styles.nodeGrid}>
+                  {NODE_LABELS.map((label, idx) => {
+                    const isActive = idx === defenderState.activeNodeId && isWorking;
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        id={`btn-defend-node-${idx}`}
+                        disabled={!isWorking}
+                        className={`${styles.nodeButton} ${isActive ? styles.nodeActive : ''}`}
+                        onClick={() => handleNodeClick(idx)}
+                        aria-label={`セキュリティノード ${label}`}
+                      >
+                        <span className={styles.nodeDiamond} aria-hidden="true" />
+                        <span className={styles.nodeLabel}>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className={styles.pcHint}>
+                  光るノードをタップして作業完了（100%）を目指せ
+                </div>
               </div>
             </div>
+
+            {/* 開始直後3秒間のみの控えめな操作ガイド */}
+            {showIntroHint && (
+              <div className={styles.introHint} aria-hidden="true">
+                ← 左へドラッグで隣を確認
+              </div>
+            )}
           </div>
         </div>
 
-        {/* 現行犯キャッチ時の演出 */}
+        {/* ボーナス演出（フェイント成功） */}
+        {bonusPopup && (
+          <div key={bonusPopup.id} className={styles.bonusPopup}>
+            <strong>{bonusPopup.label}</strong>
+            <span>+{bonusPopup.points}</span>
+          </div>
+        )}
+
+        {/* 現行犯キャッチ / 空振り上限 */}
         {isCaughtFlashing && snapshot.result === null && (
           <div className={styles.catchBanner} aria-live="assertive">
-            {attackerState.isExposed ? 'TARGET SPOTTED // CAUGHT!' : 'MISS LIMIT REACHED'}
+            {botMotion === 'PEEKING' ? 'TARGET CAUGHT!' : 'MISS LIMIT REACHED'}
           </div>
         )}
       </main>
 
-      {/* 下部2ボタン：振り返る / フェイント */}
+      {/* 下部ボタンは「フェイント」1つ（CT 5.0s） */}
       <footer className={styles.controls}>
-        <button
-          type="button"
-          id="btn-look-back"
-          disabled={!isWorking || isCaughtFlashing}
-          className={styles.lookBackButton}
-          onClick={onLookBack}
-        >
-          <span className={styles.btnCode}>LOOK BACK</span>
-          <span className={styles.btnMain}>振り返る</span>
-        </button>
-
         <button
           type="button"
           id="btn-feint"
@@ -195,7 +320,7 @@ export function DefendStage({
               ? `COOLDOWN ${defenderState.feintCooldownSec.toFixed(1)}s`
               : 'FEINT // READY'}
           </span>
-          <span className={styles.btnMain}>フェイント</span>
+          <span className={styles.btnMain}>フェイント（咳払い・身じろぎ）</span>
         </button>
       </footer>
     </div>

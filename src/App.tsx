@@ -15,8 +15,8 @@ export function App() {
     startMission,
     returnToTitle,
     sendAttackInput,
+    setDefendLookBackPan,
     tapDefendNode,
-    triggerLookBack,
     triggerFeint,
     toggleMute,
   } = useGameSession(STAGE_1_CONFIG);
@@ -41,8 +41,8 @@ export function App() {
             isMuted={isMuted}
             bonusPopup={bonusPopup}
             onAttackInput={sendAttackInput}
+            onLookBackPan={setDefendLookBackPan}
             onTapNode={tapDefendNode}
-            onLookBack={triggerLookBack}
             onFeint={triggerFeint}
             onToggleMute={toggleMute}
           />

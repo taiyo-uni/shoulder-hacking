@@ -21,6 +21,7 @@ export function calculateMatchScore(params: {
   remainingTimeSec: number;
   closeCallCount: number;
   feintSeeThroughCount: number;
+  feintSuccessCount: number;
   missCount: number;
   scoring: ScoreConfig;
 }): ScoreBreakdown {
@@ -31,6 +32,7 @@ export function calculateMatchScore(params: {
     remainingTimeSec,
     closeCallCount,
     feintSeeThroughCount,
+    feintSuccessCount,
     missCount,
     scoring,
   } = params;
@@ -84,6 +86,13 @@ export function calculateMatchScore(params: {
     }
   } else {
     items.push({ label: `空振り回数（${missCount}回）`, points: 0 });
+  }
+
+  if (feintSuccessCount > 0) {
+    items.push({
+      label: `フェイント成功 ×${feintSuccessCount}`,
+      points: feintSuccessCount * scoring.defendFeintSuccessBonus,
+    });
   }
 
   const totalScore = items.reduce((sum, item) => sum + item.points, 0);

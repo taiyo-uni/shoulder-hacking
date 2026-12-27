@@ -12,8 +12,8 @@ interface GameScreenProps {
   isMuted: boolean;
   bonusPopup: BonusPopup | null;
   onAttackInput: (payload: AttackInputPayload) => void;
+  onLookBackPan: (pan: number, isDragging: boolean) => void;
   onTapNode: (nodeId: number) => void;
-  onLookBack: () => void;
   onFeint: () => void;
   onToggleMute: () => void;
 }
@@ -25,8 +25,8 @@ export function GameScreen({
   isMuted,
   bonusPopup,
   onAttackInput,
+  onLookBackPan,
   onTapNode,
-  onLookBack,
   onFeint,
   onToggleMute,
 }: GameScreenProps) {
@@ -49,8 +49,9 @@ export function GameScreen({
       ) : (
         <DefendStage
           snapshot={snapshot}
+          bonusPopup={bonusPopup}
+          onLookBackPan={onLookBackPan}
           onTapNode={onTapNode}
-          onLookBack={onLookBack}
           onFeint={onFeint}
         />
       )}

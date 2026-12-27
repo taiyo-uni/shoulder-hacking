@@ -111,6 +111,39 @@ export class SoundEngine {
     src.stop(now + 0.31);
   }
 
+  /**
+   * 防衛側フェイント時の短い咳払い・身じろぎ音
+   */
+  public playFeintCough(): void {
+    if (this.isMuted || !this.ctx || !this.rustleBuffer) return;
+    const now = this.ctx.currentTime;
+
+    [
+      { offset: 0, freq: 380, peak: 0.11, dur: 0.12 },
+      { offset: 0.14, freq: 440, peak: 0.08, dur: 0.11 },
+    ].forEach(({ offset, freq, peak, dur }) => {
+      if (!this.ctx || !this.rustleBuffer) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.rustleBuffer;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(freq, now + offset);
+      filter.Q.setValueAtTime(2.2, now + offset);
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now + offset);
+      gain.gain.linearRampToValueAtTime(peak, now + offset + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      src.start(now + offset);
+      src.stop(now + offset + dur + 0.02);
+    });
+  }
+
   public playNodeTap(): void {
     if (this.isMuted || !this.ctx) return;
     const now = this.ctx.currentTime;

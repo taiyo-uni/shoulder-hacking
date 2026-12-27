@@ -10,6 +10,8 @@ export type FocusTargetId = 'PASSWORD_FIELD' | 'TWO_FA_TOAST' | 'STICKY_NOTE';
 
 export type DefenderPosture = 'WORKING' | 'WARNING' | 'FEINT' | 'LOOKING_BACK' | 'STUNNED';
 
+export type BotMotionType = 'IDLE' | 'DUMMY' | 'PEEKING';
+
 export type MatchEndReason =
   | 'HACK_COMPLETE'      // 攻撃側が解析100%達成
   | 'CAUGHT_PEEKING'     // 防衛側が覗き見中の攻撃側を現行犯キャッチ
@@ -56,6 +58,7 @@ export interface ScoreConfig {
   catchBonus: number;
   workClearBonus: number;
   noMissBonus: number;
+  defendFeintSuccessBonus: number;
   attackRankThresholds: {
     S: number;
     A: number;
@@ -76,23 +79,37 @@ export interface StageConfig {
   targetPassword: string;
   /** ATTACKモード（人間操作）のフォーカス一致時解析速度（%/秒） */
   attackHackSpeedPerSec: number;
-  /** DEFENDモード（AIハッカー）の覗き込み時解析速度（%/秒） */
+  /** DEFENDモード（AIハッカー）の覗き見時基本解析速度（%/秒） */
   botHackSpeedPerSec: number;
-  /** DEFENDモードのノード1タップあたりの作業進捗（%） */
+  /** DEFENDモードで覗き見を放置して加速するまでの秒数 */
+  botAccelDelaySec: number;
+  /** DEFENDモードで加速時の倍率 */
+  botAccelMultiplier: number;
+  /** DEFENDモードのノード1タップあたりの通常作業進捗（%） */
   defendWorkPerNode: number;
+  /** DEFENDモードで覗き見放置中の作業効率倍率（0.4 = 40%） */
+  defendPressureEfficiency: number;
+  /** DEFENDモードの次ノード点灯までの最小間隔（秒） */
+  defendNodeCooldownSec: number;
   /** DEFENDモードの空振り硬直時間（秒） */
   defendStunDurationSec: number;
   /** DEFENDモードの最大空振り許容回数 */
   defendMaxMissCount: number;
   /** DEFENDモードのフェイント再使用クールタイム（秒） */
   defendFeintCooldownSec: number;
+  /** DEFENDモードのフェイント時の作業停止時間（秒） */
+  defendFeintLockSec: number;
+  /** DEFENDモードでフェイント成功後にAIが覗き見しない安全時間（秒） */
+  defendFeintSafeLockoutSec: number;
+  /** DEFENDモードで左ドラッグが振り返り判定に入る閾値（0..1） */
+  defendLookBackTriggerThreshold: number;
   /** DEFENDモードの振り返りカメラ確認演出時間（秒） */
   defendLookBackDurationSec: number;
   /** 覗き込みが発覚対象になる leanPan 閾値 */
   exposureLeanThreshold: number;
   /** ATTACKモードでフォーカス解析が可能になる leanPan 閾値 */
   peekActiveLeanThreshold: number;
-  /** 指を離してからカメラが SAFE(0.0) に戻る時間（秒） */
+  /** 指を離してからカメラが戻る時間（秒） */
   cameraReturnSec: number;
   /** 現行犯キャッチ後の演出待ち時間（秒） */
   caughtDelaySec: number;
@@ -118,6 +135,14 @@ export interface AttackerState {
   hackProgress: number;
   revealedCount: number;
   revealedPassword: string;
+  /** DEFENDモード用: 現在の行動種別（ダミー含む） */
+  botMotion: BotMotionType;
+  /** DEFENDモード用: PC画面左端・映り込みの微細な影の強さ (0..1) */
+  presenceIntensity: number;
+  /** DEFENDモード用: 現在の覗き見継続時間（秒） */
+  peekElapsedSec: number;
+  /** DEFENDモード用: 2秒以上放置による加速状態か */
+  isAccelerated: boolean;
 }
 
 /**
@@ -125,16 +150,19 @@ export interface AttackerState {
  */
 export interface DefenderState {
   posture: DefenderPosture;
-  /** 0.0〜1.0: 現在の姿勢遷移の連続進行度（60fps SVGアニメーション用） */
   postureProgress: number;
   stateElapsedSec: number;
   stateDurationSec: number;
   workProgress: number;
   activeNodeId: number; // 0..3
+  nodeCooldownSec: number;
   missCount: number;
   feintCooldownSec: number;
+  feintSuccessCount: number;
   /** 防衛側が左へ振り返るカメラパン（0.0 = PC作業 / 1.0 = 隣席確認） */
   lookBackCameraPan: number;
+  /** プレッシャーデバフ中（AIがPEEKING中で作業効率40%） */
+  underPressure: boolean;
   typingCharIndex: number;
 }
 
@@ -145,16 +173,18 @@ export interface AttackerCommand {
   isTouching: boolean;
   desiredLeanPan: number;
   gaze: NormalizedPoint | null;
-  /** ボット専用: true のとき視線追従判定を内部で直接ONにする */
   autoLockFocus?: boolean;
+  botMotion?: BotMotionType;
+  presenceIntensity?: number;
 }
 
 /**
- * 防衛側からの統一入力コマンド（人間ボタン/タップ or DefenderBot）
+ * 防衛側からの統一入力コマンド（人間ドラッグ/タップ or DefenderBot）
  */
 export type DefenderCommand =
   | { type: 'SET_POSTURE'; posture: DefenderPosture; durationSec: number }
   | { type: 'TAP_NODE'; nodeId: number }
+  | { type: 'SET_LOOK_BACK_PAN'; pan: number; isDragging: boolean }
   | { type: 'TRIGGER_LOOK_BACK' }
   | { type: 'TRIGGER_FEINT' };
 
@@ -179,6 +209,7 @@ export interface MatchResult {
   revealedPassword: string;
   closeCallCount: number;
   feintSeeThroughCount: number;
+  feintSuccessCount: number;
   missCount: number;
   score: ScoreBreakdown;
 }
@@ -186,9 +217,12 @@ export interface MatchResult {
 export type MatchEventType =
   | 'DEFENDER_POSTURE_CHANGED'
   | 'ATTACKER_EXPOSURE_CHANGED'
+  | 'BOT_PRESENCE_STARTED'
+  | 'BOT_RETREATED'
   | 'NODE_TAPPED'
   | 'LOOK_BACK_WHIFF'
   | 'FEINT_TRIGGERED'
+  | 'DEFEND_FEINT_SUCCESS'
   | 'CLOSE_CALL'
   | 'FEINT_SEE_THROUGH'
   | 'CHAR_REVEALED'
@@ -201,6 +235,7 @@ export interface MatchEvent {
   posture?: DefenderPosture;
   previousPosture?: DefenderPosture;
   isExposed?: boolean;
+  botMotion?: BotMotionType;
   bonusPoints?: number;
   revealedChar?: string;
   tensionActive?: boolean;
@@ -215,6 +250,7 @@ export interface MatchSnapshot {
   tensionHeartbeatActive: boolean;
   timeLimitSec: number;
   remainingTimeSec: number;
+  elapsedPlaySec: number;
   attackerState: AttackerState;
   defenderState: DefenderState;
   isCaughtFlashing: boolean;

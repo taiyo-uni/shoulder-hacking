@@ -29,12 +29,17 @@ export class MatchEngine {
   private screen: ScreenState = 'TITLE';
   private mode: GameMode = 'ATTACK';
   private remainingTimeSec: number;
+  private elapsedPlaySec = 0;
 
   private attacker: AttackerState;
   private defender: DefenderState;
 
   private attackerDesiredPan = 0;
   private attackerAutoLockFocus = false;
+
+  // DEFENDモードの左ドラッグ状態
+  private defendDesiredLookBackPan = 0;
+  private defendIsDraggingLookBack = false;
 
   private focusElapsedSec = 0;
   private focusDurationSec = 3.0;
@@ -66,12 +71,16 @@ export class MatchEngine {
     this.screen = 'PLAYING';
     this.mode = mode;
     this.remainingTimeSec = this.config.timeLimitSec;
+    this.elapsedPlaySec = 0;
 
     this.attacker = this.createInitialAttackerState();
     this.defender = this.createInitialDefenderState(initialWorkingDurationSec);
 
     this.attackerDesiredPan = 0;
     this.attackerAutoLockFocus = false;
+    this.defendDesiredLookBackPan = 0;
+    this.defendIsDraggingLookBack = false;
+
     this.focusElapsedSec = 0;
     this.focusDurationSec = this.randomRange(
       this.config.focusSwitchMinSec,
@@ -111,6 +120,13 @@ export class MatchEngine {
         : null;
     this.attackerAutoLockFocus = Boolean(cmd.autoLockFocus);
 
+    if (cmd.botMotion !== undefined) {
+      this.attacker.botMotion = cmd.botMotion;
+    }
+    if (cmd.presenceIntensity !== undefined) {
+      this.attacker.presenceIntensity = this.clamp01(cmd.presenceIntensity);
+    }
+
     if (!cmd.isTouching && this.defender.posture === 'FEINT') {
       this.feintAbandoned = true;
     }
@@ -131,14 +147,39 @@ export class MatchEngine {
       return events;
     }
 
+    if (cmd.type === 'SET_LOOK_BACK_PAN') {
+      if (this.defender.posture !== 'WORKING') {
+        this.defendIsDraggingLookBack = false;
+        this.defendDesiredLookBackPan = this.defender.posture === 'STUNNED' ? 1 : 0;
+        return events;
+      }
+
+      this.defendIsDraggingLookBack = cmd.isDragging;
+      this.defendDesiredLookBackPan = cmd.isDragging ? this.clamp01(cmd.pan) : 0;
+
+      // 60%以上左へドラッグした瞬間に振り返り判定を発火
+      if (
+        cmd.isDragging &&
+        this.defendDesiredLookBackPan >= this.config.defendLookBackTriggerThreshold
+      ) {
+        this.executeLookBackVerdict(events);
+      }
+      return events;
+    }
+
     if (cmd.type === 'TAP_NODE') {
       if (this.defender.posture !== 'WORKING') return events;
+      if (this.defendIsDraggingLookBack) return events;
+      if (this.defender.nodeCooldownSec > 0) return events;
       if (cmd.nodeId !== this.defender.activeNodeId) return events;
 
-      this.defender.workProgress = Math.min(
-        100,
-        this.defender.workProgress + this.config.defendWorkPerNode
-      );
+      const efficiency = this.defender.underPressure
+        ? this.config.defendPressureEfficiency
+        : 1.0;
+      const gain = this.config.defendWorkPerNode * efficiency;
+
+      this.defender.workProgress = Math.min(100, this.defender.workProgress + gain);
+      this.defender.nodeCooldownSec = this.config.defendNodeCooldownSec;
       this.defender.typingCharIndex = (this.defender.typingCharIndex + 4) % 64;
       this.defender.activeNodeId = this.pickNextNodeId(this.defender.activeNodeId);
       events.push({ type: 'NODE_TAPPED' });
@@ -151,23 +192,7 @@ export class MatchEngine {
 
     if (cmd.type === 'TRIGGER_LOOK_BACK') {
       if (this.defender.posture !== 'WORKING') return events;
-      this.transitionDefenderPosture(
-        'LOOKING_BACK',
-        this.config.defendLookBackDurationSec,
-        events
-      );
-      if (this.attacker.isExposed) {
-        this.triggerCatchFlash(this.mode === 'DEFEND', 'CAUGHT_PEEKING', events);
-      } else {
-        // 空振りカウント +1（硬直は確認演出後または即時に入る）
-        this.defender.missCount += 1;
-        events.push({ type: 'LOOK_BACK_WHIFF' });
-        if (this.defender.missCount >= this.config.defendMaxMissCount) {
-          this.triggerCatchFlash(false, 'MISS_LIMIT', events);
-        } else {
-          this.transitionDefenderPosture('STUNNED', this.config.defendStunDurationSec, events);
-        }
-      }
+      this.executeLookBackVerdict(events);
       return events;
     }
 
@@ -176,12 +201,38 @@ export class MatchEngine {
         return events;
       }
       this.defender.feintCooldownSec = this.config.defendFeintCooldownSec;
-      this.transitionDefenderPosture('FEINT', 0.9, events);
+      this.defendIsDraggingLookBack = false;
+      this.defendDesiredLookBackPan = 0;
+      this.transitionDefenderPosture('FEINT', this.config.defendFeintLockSec, events);
       events.push({ type: 'FEINT_TRIGGERED' });
       return events;
     }
 
     return events;
+  }
+
+  /**
+   * DEFENDモードでフェイントがAIハッカーの覗き見を中断させたときに呼び出す
+   */
+  public recordDefendFeintSuccess(): MatchEvent[] {
+    this.defender.feintSuccessCount += 1;
+    this.attacker.botMotion = 'IDLE';
+    this.attacker.presenceIntensity = 0;
+    this.attacker.isTouching = false;
+    this.attacker.leanPan = 0;
+    this.attacker.isExposed = false;
+    this.attacker.peekElapsedSec = 0;
+    this.attacker.isAccelerated = false;
+    this.attackerDesiredPan = 0;
+    this.defender.underPressure = false;
+
+    return [
+      { type: 'BOT_RETREATED' },
+      {
+        type: 'DEFEND_FEINT_SUCCESS',
+        bonusPoints: this.config.scoring.defendFeintSuccessBonus,
+      },
+    ];
   }
 
   public tick(rawDeltaSec: number): MatchEvent[] {
@@ -192,10 +243,11 @@ export class MatchEngine {
     const dt = Math.min(Math.max(rawDeltaSec, 0), 0.1);
     const events: MatchEvent[] = [];
 
+    this.elapsedPlaySec += dt;
+
     if (this.isCaughtFlashing) {
       this.caughtDelayElapsedSec += dt;
-      // 振り返りカメラを素早く左へパン
-      this.defender.lookBackCameraPan = Math.min(1, this.defender.lookBackCameraPan + dt * 6);
+      this.defender.lookBackCameraPan = Math.min(1, this.defender.lookBackCameraPan + dt * 7);
       if (this.caughtDelayElapsedSec >= this.config.caughtDelaySec) {
         this.finishMatch(this.pendingPlayerWon, this.pendingEndReason ?? 'CAUGHT_PEEKING', events);
       }
@@ -204,30 +256,70 @@ export class MatchEngine {
 
     this.remainingTimeSec = Math.max(0, this.remainingTimeSec - dt);
 
-    // 攻撃側の無段階カメラ移動（離すと0.18秒で戻る）
+    // 攻撃側の移動更新
     this.updateAttackerLeanPan(dt);
     this.updateAttackerExposure(events);
 
-    // DEFENDモードのフェイントCT & 振り返りカメラ補間
+    // DEFENDモードの各種タイマー
     if (this.defender.feintCooldownSec > 0) {
       this.defender.feintCooldownSec = Math.max(0, this.defender.feintCooldownSec - dt);
     }
-    const targetLookBackPan =
-      this.defender.posture === 'LOOKING_BACK' || this.defender.posture === 'STUNNED' ? 1 : 0;
-    const panRate = targetLookBackPan > this.defender.lookBackCameraPan ? 12 : 6;
-    this.defender.lookBackCameraPan +=
-      (targetLookBackPan - this.defender.lookBackCameraPan) * (1 - Math.exp(-panRate * dt));
-    if (Math.abs(targetLookBackPan - this.defender.lookBackCameraPan) < 0.01) {
-      this.defender.lookBackCameraPan = targetLookBackPan;
+    if (this.defender.nodeCooldownSec > 0) {
+      this.defender.nodeCooldownSec = Math.max(0, this.defender.nodeCooldownSec - dt);
     }
 
-    // 攻撃側が露出したまま防衛側が LOOKING_BACK なら現行犯キャッチ
-    if (this.defender.posture === 'LOOKING_BACK' && this.attacker.isExposed) {
-      this.triggerCatchFlash(this.mode === 'DEFEND', 'CAUGHT_PEEKING', events);
+    // DEFENDモードの振り返りカメラ補間
+    if (this.mode === 'DEFEND') {
+      let targetPan = 0;
+      if (this.defender.posture === 'LOOKING_BACK' || this.defender.posture === 'STUNNED') {
+        targetPan = 1;
+      } else if (this.defendIsDraggingLookBack) {
+        targetPan = this.defendDesiredLookBackPan;
+      }
+
+      if (this.defendIsDraggingLookBack && this.defender.posture === 'WORKING') {
+        const lerp = 1 - Math.exp(-20 * dt);
+        this.defender.lookBackCameraPan += (targetPan - this.defender.lookBackCameraPan) * lerp;
+      } else if (targetPan === 1) {
+        const lerp = 1 - Math.exp(-16 * dt);
+        this.defender.lookBackCameraPan += (1 - this.defender.lookBackCameraPan) * lerp;
+      } else if (this.defender.lookBackCameraPan > 0) {
+        const returnSpeed = 1 / this.config.cameraReturnSec;
+        this.defender.lookBackCameraPan = Math.max(
+          0,
+          this.defender.lookBackCameraPan - returnSpeed * dt
+        );
+      }
+      if (Math.abs(targetPan - this.defender.lookBackCameraPan) < 0.006) {
+        this.defender.lookBackCameraPan = targetPan;
+      }
+    }
+
+    // DEFENDモード: 覗き見放置によるプレッシャーデバフと1.8倍加速
+    if (this.mode === 'DEFEND') {
+      const botPeeking = this.attacker.botMotion === 'PEEKING';
+      this.defender.underPressure = botPeeking;
+      if (botPeeking) {
+        this.attacker.peekElapsedSec += dt;
+        this.attacker.isAccelerated =
+          this.attacker.peekElapsedSec >= this.config.botAccelDelaySec;
+      } else {
+        this.attacker.peekElapsedSec = 0;
+        this.attacker.isAccelerated = false;
+      }
+    }
+
+    // ATTACKモード: 露出したまま防衛側が LOOKING_BACK なら現行犯キャッチ
+    if (
+      this.mode === 'ATTACK' &&
+      this.defender.posture === 'LOOKING_BACK' &&
+      this.attacker.isExposed
+    ) {
+      this.triggerCatchFlash(false, 'CAUGHT_PEEKING', events);
       return events;
     }
 
-    // PC画面の文字入力演出（WORKING時のみ進む）
+    // PC画面文字入力演出
     if (this.defender.posture === 'WORKING') {
       this.typingTimerSec += dt;
       if (this.typingTimerSec >= 0.11) {
@@ -247,10 +339,13 @@ export class MatchEngine {
     // 攻撃側の解析進捗更新
     this.attacker.isFocusingTarget = this.checkAttackerFocusing();
     if (this.attacker.isFocusingTarget) {
-      const speed =
-        this.mode === 'ATTACK'
-          ? this.config.attackHackSpeedPerSec
-          : this.config.botHackSpeedPerSec;
+      let speed = this.config.attackHackSpeedPerSec;
+      if (this.mode === 'DEFEND') {
+        speed =
+          this.config.botHackSpeedPerSec *
+          (this.attacker.isAccelerated ? this.config.botAccelMultiplier : 1);
+      }
+
       this.attacker.hackProgress = Math.min(100, this.attacker.hackProgress + speed * dt);
 
       const nextRevealed = Math.min(
@@ -268,8 +363,11 @@ export class MatchEngine {
         }
       }
 
-      // 後半（75%以上）でうっすら鳴る緊張心拍音
-      if (this.mode === 'ATTACK' && !this.tensionHeartbeatActive && this.attacker.hackProgress >= 75) {
+      if (
+        this.mode === 'ATTACK' &&
+        !this.tensionHeartbeatActive &&
+        this.attacker.hackProgress >= 75
+      ) {
         this.tensionHeartbeatActive = true;
         events.push({
           type: 'TENSION_CHANGED',
@@ -317,6 +415,7 @@ export class MatchEngine {
       tensionHeartbeatActive: this.tensionHeartbeatActive,
       timeLimitSec: this.config.timeLimitSec,
       remainingTimeSec: this.remainingTimeSec,
+      elapsedPlaySec: this.elapsedPlaySec,
       attackerState: { ...this.attacker },
       defenderState: { ...this.defender },
       isCaughtFlashing: this.isCaughtFlashing,
@@ -326,6 +425,36 @@ export class MatchEngine {
     };
   }
 
+  private executeLookBackVerdict(events: MatchEvent[]): void {
+    this.defendIsDraggingLookBack = false;
+    this.defendDesiredLookBackPan = 1;
+    this.defender.lookBackCameraPan = 1;
+
+    const caught =
+      this.mode === 'DEFEND'
+        ? this.attacker.botMotion === 'PEEKING'
+        : this.attacker.isExposed;
+
+    if (caught) {
+      this.transitionDefenderPosture(
+        'LOOKING_BACK',
+        this.config.defendLookBackDurationSec,
+        events
+      );
+      this.triggerCatchFlash(this.mode === 'DEFEND', 'CAUGHT_PEEKING', events);
+      return;
+    }
+
+    // 空振り：2.5秒間硬直＋空振りカウント+1
+    this.defender.missCount += 1;
+    events.push({ type: 'LOOK_BACK_WHIFF' });
+    if (this.defender.missCount >= this.config.defendMaxMissCount) {
+      this.triggerCatchFlash(false, 'MISS_LIMIT', events);
+    } else {
+      this.transitionDefenderPosture('STUNNED', this.config.defendStunDurationSec, events);
+    }
+  }
+
   private transitionDefenderPosture(
     nextPosture: DefenderPosture,
     durationSec: number,
@@ -333,7 +462,6 @@ export class MatchEngine {
   ): void {
     const prev = this.defender.posture;
 
-    // ATTACKモードでフェイントを見破って覗き込みを維持し続けたらボーナス
     if (
       this.mode === 'ATTACK' &&
       prev === 'FEINT' &&
@@ -369,8 +497,7 @@ export class MatchEngine {
 
   private updateAttackerLeanPan(dt: number): void {
     if (this.attacker.isTouching) {
-      // 無段階ドラッグ時はレスポンスよく追従
-      const speed = this.mode === 'ATTACK' ? 20 : 4.5;
+      const speed = this.mode === 'ATTACK' ? 20 : 8;
       const lerp = 1 - Math.exp(-speed * dt);
       this.attacker.leanPan += (this.attackerDesiredPan - this.attacker.leanPan) * lerp;
       if (Math.abs(this.attackerDesiredPan - this.attacker.leanPan) < 0.004) {
@@ -415,7 +542,9 @@ export class MatchEngine {
 
   private checkAttackerFocusing(): boolean {
     if (this.attackerAutoLockFocus) {
-      return this.attacker.leanPan >= this.config.peekActiveLeanThreshold;
+      return this.mode === 'DEFEND'
+        ? this.attacker.botMotion === 'PEEKING'
+        : this.attacker.leanPan >= this.config.peekActiveLeanThreshold;
     }
 
     if (!this.attacker.isTouching || !this.attacker.gaze) return false;
@@ -483,6 +612,7 @@ export class MatchEngine {
       remainingTimeSec: this.remainingTimeSec,
       closeCallCount: this.closeCallCount,
       feintSeeThroughCount: this.feintSeeThroughCount,
+      feintSuccessCount: this.defender.feintSuccessCount,
       missCount: this.defender.missCount,
       scoring: this.config.scoring,
     });
@@ -497,6 +627,7 @@ export class MatchEngine {
       revealedPassword: this.attacker.revealedPassword,
       closeCallCount: this.closeCallCount,
       feintSeeThroughCount: this.feintSeeThroughCount,
+      feintSuccessCount: this.defender.feintSuccessCount,
       missCount: this.defender.missCount,
       score,
     };
@@ -525,6 +656,10 @@ export class MatchEngine {
       hackProgress: 0,
       revealedCount: 0,
       revealedPassword: '*'.repeat(this.config.targetPassword.length),
+      botMotion: 'IDLE',
+      presenceIntensity: 0,
+      peekElapsedSec: 0,
+      isAccelerated: false,
     };
   }
 
@@ -536,9 +671,12 @@ export class MatchEngine {
       stateDurationSec: initialDurationSec,
       workProgress: 0,
       activeNodeId: Math.floor(this.random() * 4),
+      nodeCooldownSec: 0,
       missCount: 0,
       feintCooldownSec: 0,
+      feintSuccessCount: 0,
       lookBackCameraPan: 0,
+      underPressure: false,
       typingCharIndex: 0,
     };
   }

@@ -7,11 +7,19 @@ export const STAGE_1_CONFIG: StageConfig = {
   timeLimitSec: 45,
   targetPassword: 'P@ssw0rd',
   attackHackSpeedPerSec: 12.0,
-  botHackSpeedPerSec: 6.2,
-  defendWorkPerNode: 5.5,
+  // DEFENDバランス: 放置すると2回目の覗き見(開始約15-18秒)で100%到達して必敗
+  botHackSpeedPerSec: 8.5,
+  botAccelDelaySec: 2.0,
+  botAccelMultiplier: 1.8, // 2秒放置後 -> 15.3%/秒
+  defendWorkPerNode: 3.0,
+  defendPressureEfficiency: 0.4, // 覗き見放置中は作業効率40% (+1.2%/タップ)
+  defendNodeCooldownSec: 0.15,
   defendStunDurationSec: 2.5,
   defendMaxMissCount: 3,
   defendFeintCooldownSec: 5.0,
+  defendFeintLockSec: 0.6,
+  defendFeintSafeLockoutSec: 3.0,
+  defendLookBackTriggerThreshold: 0.6,
   defendLookBackDurationSec: 0.75,
   exposureLeanThreshold: 0.25,
   peekActiveLeanThreshold: 0.68,
@@ -19,7 +27,6 @@ export const STAGE_1_CONFIG: StageConfig = {
   caughtDelaySec: 0.9,
   focusSwitchMinSec: 2.5,
   focusSwitchMaxSec: 3.7,
-  // ATTACKモード: 右エリア（1人称横長SVG viewBox 430x520）内の3箇所フォーカス対象
   focusTargets: [
     {
       id: 'PASSWORD_FIELD',
@@ -99,6 +106,7 @@ export const STAGE_1_CONFIG: StageConfig = {
     catchBonus: 800,
     workClearBonus: 400,
     noMissBonus: 500,
+    defendFeintSuccessBonus: 150,
     attackRankThresholds: {
       S: 3500,
       A: 2800,

@@ -34,8 +34,8 @@ export interface UseGameSessionReturn {
   startMission: (mode: GameMode) => void;
   returnToTitle: () => void;
   sendAttackInput: (payload: AttackInputPayload) => void;
+  setDefendLookBackPan: (pan: number, isDragging: boolean) => void;
   tapDefendNode: (nodeId: number) => void;
-  triggerLookBack: () => void;
   triggerFeint: () => void;
   toggleMute: () => void;
 }
@@ -70,7 +70,7 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
     }
     popupTimerRef.current = window.setTimeout(() => {
       setBonusPopup(null);
-    }, 1050);
+    }, 1100);
   }, []);
 
   const handleEvents = useCallback(
@@ -92,13 +92,16 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
             }
             break;
           }
-          case 'ATTACKER_EXPOSURE_CHANGED': {
-            if (snap.mode === 'DEFEND' && event.isExposed) {
-              // 隣席のAIハッカーが体を傾けた微かな衣擦れ音
-              sound.playClothRustle(0.075);
+          case 'BOT_PRESENCE_STARTED': {
+            if (snap.mode === 'DEFEND') {
+              // ダミーと本物で同じ微かな衣擦れ音を鳴らし、影の持続時間で見極めさせる
+              sound.playClothRustle(0.078);
             }
             break;
           }
+          case 'BOT_RETREATED':
+            sound.playClothRustle(0.095);
+            break;
           case 'NODE_TAPPED':
             sound.playNodeTap();
             break;
@@ -106,8 +109,15 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
             sound.playWhiffSound();
             break;
           case 'FEINT_TRIGGERED':
-            sound.playClothRustle(0.08);
-            attackerBot.onDefenderFeint();
+            sound.playFeintCough();
+            break;
+          case 'DEFEND_FEINT_SUCCESS':
+            sound.playBonusChime(false);
+            showBonusPopup({
+              label: 'FEINT SUCCESS',
+              points: event.bonusPoints ?? stageConfig.scoring.defendFeintSuccessBonus,
+              variant: 'feint',
+            });
             break;
           case 'TENSION_CHANGED':
             if (event.tensionActive) {
@@ -162,12 +172,12 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
       }
     },
     [
-      attackerBot,
       engine,
       showBonusPopup,
       sound,
       stageConfig.id,
       stageConfig.scoring.closeCallBonus,
+      stageConfig.scoring.defendFeintSuccessBonus,
       stageConfig.scoring.feintSeeThroughBonus,
     ]
   );
@@ -201,12 +211,14 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
             collectedEvents.push(...engine.applyDefenderCommand(botCmd));
           }
         } else {
-          const botCmd = attackerBot.update(
-            deltaSec,
-            preSnap.attackerState,
-            preSnap.defenderState
-          );
-          collectedEvents.push(...engine.applyAttackerCommand(botCmd));
+          const { command, motionJustStarted } = attackerBot.update(deltaSec);
+          if (motionJustStarted) {
+            collectedEvents.push({
+              type: 'BOT_PRESENCE_STARTED',
+              botMotion: motionJustStarted,
+            });
+          }
+          collectedEvents.push(...engine.applyAttackerCommand(command));
         }
 
         collectedEvents.push(...engine.tick(deltaSec));
@@ -278,6 +290,21 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
     [engine, handleEvents]
   );
 
+  const setDefendLookBackPan = useCallback(
+    (pan: number, isDragging: boolean) => {
+      const events = engine.applyDefenderCommand({
+        type: 'SET_LOOK_BACK_PAN',
+        pan,
+        isDragging,
+      });
+      if (events.length > 0) {
+        handleEvents(events);
+      }
+      setSnapshot(engine.getSnapshot());
+    },
+    [engine, handleEvents]
+  );
+
   const tapDefendNode = useCallback(
     (nodeId: number) => {
       const events = engine.applyDefenderCommand({ type: 'TAP_NODE', nodeId });
@@ -289,21 +316,17 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
     [engine, handleEvents]
   );
 
-  const triggerLookBack = useCallback(() => {
-    const events = engine.applyDefenderCommand({ type: 'TRIGGER_LOOK_BACK' });
-    if (events.length > 0) {
-      handleEvents(events);
-    }
-    setSnapshot(engine.getSnapshot());
-  }, [engine, handleEvents]);
-
   const triggerFeint = useCallback(() => {
     const events = engine.applyDefenderCommand({ type: 'TRIGGER_FEINT' });
     if (events.length > 0) {
+      const interrupted = attackerBot.onDefenderFeint(stageConfig.defendFeintSafeLockoutSec);
+      if (interrupted) {
+        events.push(...engine.recordDefendFeintSuccess());
+      }
       handleEvents(events);
     }
     setSnapshot(engine.getSnapshot());
-  }, [engine, handleEvents]);
+  }, [attackerBot, engine, handleEvents, stageConfig.defendFeintSafeLockoutSec]);
 
   const toggleMute = useCallback(() => {
     setIsMuted((prev) => {
@@ -328,8 +351,11 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
   useEffect(() => {
     const handleBlur = () => {
       const snap = engine.getSnapshot();
-      if (snap.mode === 'ATTACK' && snap.screen === 'PLAYING') {
+      if (snap.screen !== 'PLAYING') return;
+      if (snap.mode === 'ATTACK') {
         sendAttackInput({ isTouching: false, desiredLeanPan: 0, gaze: null });
+      } else {
+        setDefendLookBackPan(0, false);
       }
     };
     window.addEventListener('blur', handleBlur);
@@ -344,7 +370,7 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
       }
       sound.dispose();
     };
-  }, [engine, sendAttackInput, sound, stopLoop]);
+  }, [engine, sendAttackInput, setDefendLookBackPan, sound, stopLoop]);
 
   return {
     snapshot,
@@ -355,8 +381,8 @@ export function useGameSession(stageConfig: StageConfig): UseGameSessionReturn {
     startMission,
     returnToTitle,
     sendAttackInput,
+    setDefendLookBackPan,
     tapDefendNode,
-    triggerLookBack,
     triggerFeint,
     toggleMute,
   };
